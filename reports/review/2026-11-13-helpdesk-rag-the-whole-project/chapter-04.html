@@ -1,0 +1,927 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-notes="margin" data-diff="unified" data-report-id="helpdesk-rag-the-whole-project-4b981713">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4. Generating the answer: Claude and Ollama adapters · helpdesk-rag: the whole project</title>
+<script>
+// Apply theme before first paint to avoid a flash. Mirrors report.js logic.
+(function(){try{var d=document.documentElement,t=localStorage.getItem('review-report-theme');if(!t){t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}d.dataset.theme=t;var n=localStorage.getItem('review-report-notes');if(n==='inline'||n==='margin'){d.dataset.notes=n}var f=localStorage.getItem('review-report-diff');if(f==='split'||f==='unified'){d.dataset.diff=f}}catch(e){}})();
+</script>
+<link id="hljs-light" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/styles/github.min.css" integrity="sha384-eFTL69TLRZTkNfYZOLM+G04821K1qZao/4QLJbet1pP4tcF+fdXq/9CdqAbWRl/L" crossorigin="anonymous">
+<link id="hljs-dark" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/styles/github-dark.min.css" integrity="sha384-wH75j6z1lH97ZOpMOInqhgKzFkAInZPPSPlZpYKYTOqsaizPvhQZmAtLcPKXpLyH" crossorigin="anonymous" disabled>
+<style>/* review-report page styles. Light is the default token set; dark overrides under [data-theme="dark"].
+   Diff colors follow GitHub's palette; every text/background pair meets WCAG AA. */
+:root {
+  --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d0d7de; --surface: #f6f8fa; --link: #0969da;
+  --add-bg: #dafbe1; --add-num-bg: #aceebb; --del-bg: #ffebe9; --del-num-bg: #ffcecb; --hunk-bg: #ddf4ff; --hunk-fg: #0550ae;
+  --callout-bg: #fff8c5; --callout-border: #d4a72c; --code-bg: #f6f8fa; --add-fg: #1a7f37; --del-fg: #cf222e;
+  --marker-bg: #d4a72c; --marker-fg: #1f2328;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+[data-theme="dark"] {
+  --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #30363d; --surface: #161b22; --link: #4493f8;
+  --add-bg: #12261e; --add-num-bg: #1f4a2c; --del-bg: #2d1418; --del-num-bg: #5a2226; --hunk-bg: #121d2f; --hunk-fg: #79c0ff;
+  --callout-bg: #272115; --callout-border: #9e6a03; --code-bg: #161b22; --add-fg: #3fb950; --del-fg: #f85149;
+  --marker-bg: #d29922; --marker-fg: #0d1117;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--font); }
+a { color: var(--link); }
+code, pre { font-family: var(--mono); font-size: 13px; }
+p code, li code, .callout code, .intro code { background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: 12px; overflow: auto; }
+.muted { color: var(--muted); }
+dl.glossary { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+dl.glossary dt { font-family: var(--mono); font-size: 13px; font-weight: 600; }
+dl.glossary dd { margin: 0; }
+
+.layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 100vh; }
+.sidebar { position: sticky; top: 0; height: 100vh; overflow: auto; padding: 16px; border-right: 1px solid var(--border); background: var(--surface); }
+.sidebar h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 20px 0 8px; }
+.toc, .file-index ul { list-style: none; margin: 0; padding: 0; }
+.toc li, .file-index li { margin: 4px 0; font-size: 14px; }
+.toc a, .file-index a { text-decoration: none; }
+.toc a:hover, .file-index a:hover { text-decoration: underline; }
+.file-index li { display: flex; gap: 6px; align-items: baseline; }
+/* Long paths share a prefix and differ at the end, so the ellipsis goes at the start: the box is
+   right-to-left, which moves the clipped side; the <bdi> around the path keeps it reading left to right. */
+.file-index a { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12px; direction: rtl; text-align: left; }
+.file-index .add { color: var(--add-fg); font-size: 12px; }
+.file-index .del { color: var(--del-fg); font-size: 12px; }
+#theme-toggle, #notes-toggle, #diff-toggle { font: inherit; font-size: 12px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); cursor: pointer; }
+
+main { padding: 24px 40px 80px; max-width: 1400px; }
+.report-header h1 { margin: 0 0 4px; font-size: 26px; }
+.report-header .coverage { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.report-header .target { margin: 0; color: var(--muted); font-family: var(--mono); font-size: 13px; }
+section { margin-top: 40px; }
+h2 { font-size: 20px; border-bottom: 1px solid var(--border); padding-bottom: 6px; margin: 0 0 12px; }
+.intro { margin-bottom: 16px; }
+.diagram { margin: 16px 0; }
+/* Its own row above the diagram, right-aligned, so it never covers part of the drawing. */
+.diagram-size { display: block; margin: 0 0 4px auto; font: inherit; font-size: 12px; padding: 2px 8px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); cursor: pointer; }
+.diagram-size[hidden] { display: none; }
+.diagram.full pre.mermaid { overflow-x: auto; } /* full size: the diagram keeps its width and the box scrolls */
+.diagram pre.mermaid { background: var(--surface); text-align: center; }
+/* Nodes marked `new` or `changed` keep their light green and yellow fills in both themes, so their
+   text stays dark. Mermaid's dark theme would make it light and almost invisible on those fills. */
+pre.mermaid g.node.new .nodeLabel, pre.mermaid g.node.changed .nodeLabel { color: #1f2328 !important; }
+pre.mermaid g.node.new text, pre.mermaid g.node.changed text { fill: #1f2328 !important; }
+figcaption { color: var(--muted); font-size: 14px; margin-top: 6px; }
+
+.file { border: 1px solid var(--border); border-radius: 6px; margin: 16px 0; overflow: clip; }
+.file-header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 6; } /* stays on screen while its file scrolls past, so Viewed is always one click away */
+.file-header .path { font-family: var(--mono); font-size: 13px; flex: 1; }
+.status { font-size: 11px; text-transform: uppercase; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--border); color: var(--muted); }
+.status.added { color: var(--add-fg); border-color: var(--add-fg); }
+.status.deleted { color: var(--del-fg); border-color: var(--del-fg); }
+/* Only the code column scrolls, and only sideways. A box with overflow-x: auto would also scroll vertically
+   on the slightest overflow and capture the mouse wheel, so the vertical axis is pinned to hidden. */
+.file-body { overflow: visible; }
+
+table.diff { width: 100%; border-collapse: collapse; table-layout: fixed; }
+table.diff td { padding: 0 8px; vertical-align: top; white-space: pre; line-height: 20px; }
+table.diff col.num { width: 52px; }
+table.diff.split col.num { width: 44px; }
+table.diff td.num { text-align: right; color: var(--muted); user-select: none; font-family: var(--mono); font-size: 12px; }
+table.diff td.code { white-space: pre-wrap; word-break: break-word; }
+table.diff td.code code { background: none; border: 0; padding: 0; font-size: 13px; }
+tr.hunk-header td { background: var(--hunk-bg); color: var(--hunk-fg); font-family: var(--mono); font-size: 12px; padding: 4px 8px; }
+tr.add td.code { background: var(--add-bg); }
+tr.add td.num, tr.del td.num, table.diff.split td.num.add, table.diff.split td.num.del { color: var(--fg); } /* --muted fails AA on the tinted cells */
+tr.add td.num { background: var(--add-num-bg); }
+tr.del td.code { background: var(--del-bg); }
+tr.del td.num { background: var(--del-num-bg); }
+tr.add td.code::before { content: "+"; color: var(--muted); margin-right: 6px; }
+tr.del td.code::before { content: "-"; color: var(--muted); margin-right: 6px; }
+tr.ctx td.code::before { content: " "; margin-right: 6px; }
+tr.comment td { padding: 8px 12px 8px 116px; background: var(--bg); white-space: normal; }
+.callout { border: 1px solid var(--callout-border); border-left-width: 4px; background: var(--callout-bg); border-radius: 6px; padding: 8px 12px; font-size: 14px; }
+.callout p { margin: 0 0 6px; } .callout p:last-child { margin: 0; }
+table.diff.split tr.comment td { padding-left: 56px; }
+table.diff.split td.add { background: var(--add-bg); }
+table.diff.split td.num.add { background: var(--add-num-bg); }
+table.diff.split td.del { background: var(--del-bg); }
+table.diff.split td.num.del { background: var(--del-num-bg); }
+table.diff.split td.empty { background: var(--surface); }
+.custom table { border-collapse: collapse; } .custom th, .custom td { border: 1px solid var(--border); padding: 4px 10px; text-align: left; }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; }
+  .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  main { padding: 16px; }
+}
+
+/* Notes layout. data-notes on <html> is the user's choice (margin | inline); the page script
+   substitutes "below" for margin when the file block is too narrow or in split view. */
+.file-body { display: grid; grid-template-columns: minmax(0, 1fr); position: relative; }
+.file-body.has-margin { grid-template-columns: minmax(0, 1fr) 340px; }
+.diff-col { min-width: 0; overflow-x: auto; overflow-y: hidden; }
+.notes-col { display: none; position: relative; border-left: 1px solid var(--border); background: var(--surface); }
+.file-body.has-margin .notes-col { display: block; }
+.notes-col .note { position: absolute; left: 12px; right: 12px; display: flex; gap: 6px; align-items: flex-start; }
+.notes-col .note .callout, .notes-below .note .callout { flex: 1; min-width: 0; }
+.note-marker { display: inline-block; min-width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 9px; background: var(--marker-bg); color: var(--marker-fg); font: 600 11px/18px var(--font); padding: 0 5px; vertical-align: middle; }
+td.code .note-marker { float: right; margin-left: 8px; cursor: pointer; }
+td.code .note-marker:hover { filter: brightness(1.15); }
+.note.active .callout { box-shadow: 0 0 0 2px var(--callout-border); }
+code.hint-target { cursor: default; }
+code.hint-target:hover { background: var(--callout-bg); border-radius: 3px; }
+.note .note-marker { flex: none; margin-top: 4px; }
+.notes-below { padding: 8px 12px 10px 60px; border-top: 1px solid var(--border); background: var(--surface); }
+.notes-below .note { margin: 6px 0; display: flex; gap: 6px; align-items: flex-start; }
+.notes-below .callout, .notes-col .callout { padding: 6px 10px; }
+td.code.note-anchor { box-shadow: inset 3px 0 0 var(--callout-border); }
+@media print {
+  /* Paper is white whatever the screen theme; the dark tokens would print grey on white. */
+  [data-theme="dark"] {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d0d7de; --surface: #f6f8fa; --link: #0969da;
+    --add-bg: #dafbe1; --add-num-bg: #aceebb; --del-bg: #ffebe9; --del-num-bg: #ffcecb; --hunk-bg: #ddf4ff; --hunk-fg: #0550ae;
+    --callout-bg: #fff8c5; --callout-border: #d4a72c; --code-bg: #f6f8fa; --add-fg: #1a7f37; --del-fg: #cf222e;
+    --marker-bg: #d4a72c; --marker-fg: #1f2328;
+  }
+  .sidebar { display: none; }
+  .layout { display: block; }
+  .file-body.has-margin { grid-template-columns: 1fr; }
+  .notes-col { display: none !important; }
+}
+
+/* Paged reports: prev/next links and the current chapter in the sidebar. */
+.pager { display: flex; justify-content: space-between; gap: 16px; margin: 24px 0; font-size: 14px; }
+.pager a { text-decoration: none; }
+.toc li.current > a { font-weight: 600; }
+.chapter-list { padding-left: 20px; }
+.chapter-list li { margin: 10px 0; }
+.chapter-list .intro { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
+.report-header h1 a { color: inherit; text-decoration: none; }
+
+/* Collapsed blocks: exclusion list under the title, excluded files in Other changes, the full file list on chapter pages. */
+details.excluded { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+details.excluded summary, details.all-files summary { cursor: pointer; }
+details.excluded ul { margin: 6px 0 0; padding-left: 18px; }
+details.file.excluded > summary { list-style: none; display: flex; align-items: center; gap: 10px; }
+details.file.excluded > summary::-webkit-details-marker { display: none; }
+details.file.excluded > summary::before { content: "▸"; color: var(--muted); }
+details.file.excluded[open] > summary::before { content: "▾"; }
+details.all-files { margin-top: 12px; font-size: 13px; color: var(--muted); }
+
+/* Viewed: a manual tick per file. The block folds to its header; the sidebar and the
+   progress rail show how much of the change has been looked at. */
+.sidebar-top { display: flex; flex-wrap: wrap; gap: 6px; }
+.file-header .viewed { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
+.file-header .viewed input { accent-color: var(--add-fg); width: 14px; height: 14px; margin: 0; }
+.file.is-viewed > .file-header { color: var(--muted); }
+.file.is-viewed > .file-header .path::before { content: "✓ "; color: var(--add-fg); }
+.file.is-viewed > .file-body { display: none; }
+.file-index li.is-viewed a { color: var(--muted); }
+.file-index li.is-viewed a::before { content: "✓ "; color: var(--add-fg); }
+.viewed-progress { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+.viewed-progress .rail { flex: 1; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.viewed-progress .fill { height: 100%; width: 0; background: var(--add-fg); transition: width .2s ease; }
+.chapter-list .viewed-of { margin-left: 8px; font-size: 12px; color: var(--muted); }
+.chapter-list li.is-viewed > a { color: var(--muted); }
+.chapter-list li.is-viewed > a::before { content: "✓ "; color: var(--add-fg); }
+@media (prefers-reduced-motion: reduce) { .viewed-progress .fill { transition: none; } }
+
+/* Hint row: the notes for a hovered line, inserted under it so the code below moves down
+   rather than being covered. The gutter cell keeps the line-number columns aligned. */
+tr.hint-row td { padding: 4px 12px 8px 8px; background: var(--bg); white-space: normal; }
+tr.hint-row td.hint-gutter { background: var(--surface); padding: 0; }
+tr.hint-row .callout { box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+tr.hint-row .callout + .callout { margin-top: 6px; }
+tr.hint-row.pinned .callout { border-left-width: 4px; }
+.notes-col .note { transition: transform .12s ease; }
+@media (prefers-reduced-motion: reduce) { .notes-col .note { transition: none; } }
+
+/* Covers: what a test file pins and what it leaves untested, shown before its diff. */
+.covers { display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--callout-bg); font-size: 14px; }
+.covers p { margin: 0; }
+.covers-label { flex: none; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.file.is-viewed > .covers { display: none; }
+
+/* Chapter progress: "3/5" beside a sidebar entry, a tick once every file in the chapter is viewed. */
+.toc li .chapter-progress { margin-left: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.toc li.is-viewed > a { color: var(--muted); }
+.toc li.is-viewed > a::before { content: "✓ "; color: var(--add-fg); }
+.chapter .chapter-viewed { margin: -6px 0 12px; font-size: 13px; color: var(--muted); }
+.chapter.is-viewed .chapter-viewed { color: var(--add-fg); }
+.chapter.is-viewed .chapter-viewed::before { content: "✓ "; }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar">
+  <div class="sidebar-top">
+    <button id="theme-toggle" type="button" title="Toggle light/dark">Theme</button>
+    <button id="notes-toggle" type="button" title="Notes beside the code, or inline between lines">Notes: margin</button>
+    <button id="diff-toggle" type="button" title="Unified diff, or old and new side by side; applies to every file">Diff: unified</button>
+  </div>
+  <ol class="toc">
+    <li><a href="index.html#overview">Overview</a></li>
+    <li><a href="index.html#key-terms">New terms</a></li>
+    <li><a href="index.html#how-to-test">How to test</a></li>
+    <li data-files="src/helpdesk_rag/api/schemas.py|src/helpdesk_rag/api/app.py|src/helpdesk_rag/service.py|src/helpdesk_rag/api/errors.py|src/helpdesk_rag/api/middleware.py|tests/test_api.py"><a href="chapter-01.html">1. Asking a question over HTTP</a><span class="chapter-progress"></span></li>
+    <li data-files="src/helpdesk_rag/rag/graph.py|src/helpdesk_rag/rag/prompts.py|src/helpdesk_rag/domain.py|src/helpdesk_rag/ports.py|tests/test_graph.py|tests/test_prompts.py"><a href="chapter-02.html">2. The question flow: validate, retrieve, gate, generate</a><span class="chapter-progress"></span></li>
+    <li data-files="src/helpdesk_rag/ingest.py|src/helpdesk_rag/rag/chunking.py|src/helpdesk_rag/integrations/fastembed_embedder.py|src/helpdesk_rag/integrations/numpy_store.py|src/helpdesk_rag/integrations/factory.py|tests/test_chunking.py|tests/test_numpy_store.py|tests/test_ingest_cli.py|tests/integration/test_providers_smoke.py"><a href="chapter-03.html">3. Where the excerpts come from: ingest, chunking, embeddings and the index</a><span class="chapter-progress"></span></li>
+    <li class="current" data-files="src/helpdesk_rag/integrations/factory.py|src/helpdesk_rag/integrations/anthropic_llm.py|src/helpdesk_rag/integrations/ollama_llm.py|tests/test_adapters.py|tests/integration/test_providers_smoke.py"><a href="chapter-04.html">4. Generating the answer: Claude and Ollama adapters</a><span class="chapter-progress"></span></li>
+    <li data-files="src/helpdesk_rag/api/app.py|src/helpdesk_rag/config.py|src/helpdesk_rag/logging_config.py|.env.example|tests/test_api.py|tests/test_adapters.py|tests/conftest.py|tests/fakes.py|tests/test_architecture.py|tests/test_logging.py"><a href="chapter-05.html">5. Startup: settings, wiring and logging</a><span class="chapter-progress"></span></li>
+    <li data-files="pyproject.toml|Dockerfile|docker-compose.yml|docker-compose.gpu.yml|.dockerignore|.gitignore|.python-version"><a href="chapter-06.html">6. Packaging and running: uv, Docker and Compose</a><span class="chapter-progress"></span></li>
+    <li><a href="other-changes.html">Other changes</a></li>
+  </ol>
+  <h3>Files on this page</h3>
+  <nav class="file-index"><ul><li><a href="#file-30-c" data-file="src/helpdesk_rag/integrations/anthropic_llm.py" title="src/helpdesk_rag/integrations/anthropic_llm.py"><bdi>src/helpdesk_rag/integrations/anthropic_llm.py</bdi></a> <span class="add">+82</span><span class="del">-0</span></li><li><a href="#file-34-c" data-file="src/helpdesk_rag/integrations/ollama_llm.py" title="src/helpdesk_rag/integrations/ollama_llm.py"><bdi>src/helpdesk_rag/integrations/ollama_llm.py</bdi></a> <span class="add">+58</span><span class="del">-0</span></li><li><a href="#file-47-c" data-file="tests/test_adapters.py" title="tests/test_adapters.py"><bdi>tests/test_adapters.py</bdi></a> <span class="add">+293</span><span class="del">-0</span></li></ul></nav>
+  <div class="viewed-progress"><span class="viewed-count" data-total="44">0 of 44 viewed</span><div class="rail"><div class="fill"></div></div></div>
+  <details class="all-files"><summary>All files (56)</summary><nav class="file-index"><ul><li><a href="chapter-06.html#file-1-c" data-file=".dockerignore" title=".dockerignore"><bdi>.dockerignore</bdi></a> <span class="add">+13</span><span class="del">-0</span></li><li><a href="chapter-05.html#file-2-c" data-file=".env.example" title=".env.example"><bdi>.env.example</bdi></a> <span class="add">+44</span><span class="del">-0</span></li><li><a href="chapter-06.html#file-3-c" data-file=".gitignore" title=".gitignore"><bdi>.gitignore</bdi></a> <span class="add">+16</span><span class="del">-0</span></li><li><a href="chapter-06.html#file-4-c" data-file=".python-version" title=".python-version"><bdi>.python-version</bdi></a> <span class="add">+1</span><span class="del">-0</span></li><li><a href="chapter-06.html#file-5-c" data-file="Dockerfile" title="Dockerfile"><bdi>Dockerfile</bdi></a> <span class="add">+54</span><span class="del">-0</span></li><li><a href="other-changes.html#file-6-c" data-file="README.md" title="README.md"><bdi>README.md</bdi></a> <span class="add">+646</span><span class="del">-0</span></li><li><a href="other-changes.html#file-7-c" data-file="data/docs/email-phishing.md" title="data/docs/email-phishing.md"><bdi>data/docs/email-phishing.md</bdi></a> <span class="add">+35</span><span class="del">-0</span></li><li><a href="other-changes.html#file-8-c" data-file="data/docs/it-service-desk.md" title="data/docs/it-service-desk.md"><bdi>data/docs/it-service-desk.md</bdi></a> <span class="add">+31</span><span class="del">-0</span></li><li><a href="other-changes.html#file-9-c" data-file="data/docs/laptop-request.md" title="data/docs/laptop-request.md"><bdi>data/docs/laptop-request.md</bdi></a> <span class="add">+30</span><span class="del">-0</span></li><li><a href="other-changes.html#file-10-c" data-file="data/docs/mfa-setup.md" title="data/docs/mfa-setup.md"><bdi>data/docs/mfa-setup.md</bdi></a> <span class="add">+26</span><span class="del">-0</span></li><li><a href="other-changes.html#file-11-c" data-file="data/docs/onboarding-accounts.md" title="data/docs/onboarding-accounts.md"><bdi>data/docs/onboarding-accounts.md</bdi></a> <span class="add">+33</span><span class="del">-0</span></li><li><a href="other-changes.html#file-12-c" data-file="data/docs/password-reset.md" title="data/docs/password-reset.md"><bdi>data/docs/password-reset.md</bdi></a> <span class="add">+32</span><span class="del">-0</span></li><li><a href="other-changes.html#file-13-c" data-file="data/docs/printing.md" title="data/docs/printing.md"><bdi>data/docs/printing.md</bdi></a> <span class="add">+34</span><span class="del">-0</span></li><li><a href="other-changes.html#file-14-c" data-file="data/docs/software-install.md" title="data/docs/software-install.md"><bdi>data/docs/software-install.md</bdi></a> <span class="add">+31</span><span class="del">-0</span></li><li><a href="other-changes.html#file-15-c" data-file="data/docs/vpn-access.md" title="data/docs/vpn-access.md"><bdi>data/docs/vpn-access.md</bdi></a> <span class="add">+33</span><span class="del">-0</span></li><li><a href="other-changes.html#file-16-c" data-file="data/docs/wifi-access.md" title="data/docs/wifi-access.md"><bdi>data/docs/wifi-access.md</bdi></a> <span class="add">+30</span><span class="del">-0</span></li><li><a href="chapter-06.html#file-17-c" data-file="docker-compose.gpu.yml" title="docker-compose.gpu.yml"><bdi>docker-compose.gpu.yml</bdi></a> <span class="add">+11</span><span class="del">-0</span></li><li><a href="chapter-06.html#file-18-c" data-file="docker-compose.yml" title="docker-compose.yml"><bdi>docker-compose.yml</bdi></a> <span class="add">+61</span><span class="del">-0</span></li><li><a href="chapter-06.html#file-19-c" data-file="pyproject.toml" title="pyproject.toml"><bdi>pyproject.toml</bdi></a> <span class="add">+43</span><span class="del">-0</span></li><li><a href="other-changes.html#file-20-c" data-file="src/helpdesk_rag/__init__.py" title="src/helpdesk_rag/__init__.py"><bdi>src/helpdesk_rag/__init__.py</bdi></a> <span class="add">+0</span><span class="del">-0</span></li><li><a href="other-changes.html#file-21-c" data-file="src/helpdesk_rag/api/__init__.py" title="src/helpdesk_rag/api/__init__.py"><bdi>src/helpdesk_rag/api/__init__.py</bdi></a> <span class="add">+0</span><span class="del">-0</span></li><li><a href="chapter-01.html#file-22-c" data-file="src/helpdesk_rag/api/app.py" title="src/helpdesk_rag/api/app.py"><bdi>src/helpdesk_rag/api/app.py</bdi></a> <span class="add">+163</span><span class="del">-0</span></li><li><a href="chapter-01.html#file-23-c" data-file="src/helpdesk_rag/api/errors.py" title="src/helpdesk_rag/api/errors.py"><bdi>src/helpdesk_rag/api/errors.py</bdi></a> <span class="add">+91</span><span class="del">-0</span></li><li><a href="chapter-01.html#file-24-c" data-file="src/helpdesk_rag/api/middleware.py" title="src/helpdesk_rag/api/middleware.py"><bdi>src/helpdesk_rag/api/middleware.py</bdi></a> <span class="add">+82</span><span class="del">-0</span></li><li><a href="chapter-01.html#file-25-c" data-file="src/helpdesk_rag/api/schemas.py" title="src/helpdesk_rag/api/schemas.py"><bdi>src/helpdesk_rag/api/schemas.py</bdi></a> <span class="add">+116</span><span class="del">-0</span></li><li><a href="chapter-05.html#file-26-c" data-file="src/helpdesk_rag/config.py" title="src/helpdesk_rag/config.py"><bdi>src/helpdesk_rag/config.py</bdi></a> <span class="add">+103</span><span class="del">-0</span></li><li><a href="chapter-02.html#file-27-c" data-file="src/helpdesk_rag/domain.py" title="src/helpdesk_rag/domain.py"><bdi>src/helpdesk_rag/domain.py</bdi></a> <span class="add">+69</span><span class="del">-0</span></li><li><a href="chapter-03.html#file-28-c" data-file="src/helpdesk_rag/ingest.py" title="src/helpdesk_rag/ingest.py"><bdi>src/helpdesk_rag/ingest.py</bdi></a> <span class="add">+57</span><span class="del">-0</span></li><li><a href="other-changes.html#file-29-c" data-file="src/helpdesk_rag/integrations/__init__.py" title="src/helpdesk_rag/integrations/__init__.py"><bdi>src/helpdesk_rag/integrations/__init__.py</bdi></a> <span class="add">+0</span><span class="del">-0</span></li><li><a href="chapter-04.html#file-30-c" data-file="src/helpdesk_rag/integrations/anthropic_llm.py" title="src/helpdesk_rag/integrations/anthropic_llm.py"><bdi>src/helpdesk_rag/integrations/anthropic_llm.py</bdi></a> <span class="add">+82</span><span class="del">-0</span></li><li><a href="chapter-03.html#file-31-c" data-file="src/helpdesk_rag/integrations/factory.py" title="src/helpdesk_rag/integrations/factory.py"><bdi>src/helpdesk_rag/integrations/factory.py</bdi></a> <span class="add">+75</span><span class="del">-0</span></li><li><a href="chapter-03.html#file-32-c" data-file="src/helpdesk_rag/integrations/fastembed_embedder.py" title="src/helpdesk_rag/integrations/fastembed_embedder.py"><bdi>src/helpdesk_rag/integrations/fastembed_embedder.py</bdi></a> <span class="add">+27</span><span class="del">-0</span></li><li><a href="chapter-03.html#file-33-c" data-file="src/helpdesk_rag/integrations/numpy_store.py" title="src/helpdesk_rag/integrations/numpy_store.py"><bdi>src/helpdesk_rag/integrations/numpy_store.py</bdi></a> <span class="add">+112</span><span class="del">-0</span></li><li><a href="chapter-04.html#file-34-c" data-file="src/helpdesk_rag/integrations/ollama_llm.py" title="src/helpdesk_rag/integrations/ollama_llm.py"><bdi>src/helpdesk_rag/integrations/ollama_llm.py</bdi></a> <span class="add">+58</span><span class="del">-0</span></li><li><a href="chapter-05.html#file-35-c" data-file="src/helpdesk_rag/logging_config.py" title="src/helpdesk_rag/logging_config.py"><bdi>src/helpdesk_rag/logging_config.py</bdi></a> <span class="add">+41</span><span class="del">-0</span></li><li><a href="chapter-02.html#file-36-c" data-file="src/helpdesk_rag/ports.py" title="src/helpdesk_rag/ports.py"><bdi>src/helpdesk_rag/ports.py</bdi></a> <span class="add">+35</span><span class="del">-0</span></li><li><a href="other-changes.html#file-37-c" data-file="src/helpdesk_rag/rag/__init__.py" title="src/helpdesk_rag/rag/__init__.py"><bdi>src/helpdesk_rag/rag/__init__.py</bdi></a> <span class="add">+0</span><span class="del">-0</span></li><li><a href="chapter-03.html#file-38-c" data-file="src/helpdesk_rag/rag/chunking.py" title="src/helpdesk_rag/rag/chunking.py"><bdi>src/helpdesk_rag/rag/chunking.py</bdi></a> <span class="add">+120</span><span class="del">-0</span></li><li><a href="chapter-02.html#file-39-c" data-file="src/helpdesk_rag/rag/graph.py" title="src/helpdesk_rag/rag/graph.py"><bdi>src/helpdesk_rag/rag/graph.py</bdi></a> <span class="add">+108</span><span class="del">-0</span></li><li><a href="chapter-02.html#file-40-c" data-file="src/helpdesk_rag/rag/prompts.py" title="src/helpdesk_rag/rag/prompts.py"><bdi>src/helpdesk_rag/rag/prompts.py</bdi></a> <span class="add">+43</span><span class="del">-0</span></li><li><a href="chapter-01.html#file-41-c" data-file="src/helpdesk_rag/service.py" title="src/helpdesk_rag/service.py"><bdi>src/helpdesk_rag/service.py</bdi></a> <span class="add">+34</span><span class="del">-0</span></li><li><a href="other-changes.html#file-42-c" data-file="tests/__init__.py" title="tests/__init__.py"><bdi>tests/__init__.py</bdi></a> <span class="add">+0</span><span class="del">-0</span></li><li><a href="chapter-05.html#file-43-c" data-file="tests/conftest.py" title="tests/conftest.py"><bdi>tests/conftest.py</bdi></a> <span class="add">+67</span><span class="del">-0</span></li><li><a href="chapter-05.html#file-44-c" data-file="tests/fakes.py" title="tests/fakes.py"><bdi>tests/fakes.py</bdi></a> <span class="add">+67</span><span class="del">-0</span></li><li><a href="other-changes.html#file-45-c" data-file="tests/integration/__init__.py" title="tests/integration/__init__.py"><bdi>tests/integration/__init__.py</bdi></a> <span class="add">+0</span><span class="del">-0</span></li><li><a href="chapter-03.html#file-46-c" data-file="tests/integration/test_providers_smoke.py" title="tests/integration/test_providers_smoke.py"><bdi>tests/integration/test_providers_smoke.py</bdi></a> <span class="add">+115</span><span class="del">-0</span></li><li><a href="chapter-04.html#file-47-c" data-file="tests/test_adapters.py" title="tests/test_adapters.py"><bdi>tests/test_adapters.py</bdi></a> <span class="add">+293</span><span class="del">-0</span></li><li><a href="chapter-01.html#file-48-c" data-file="tests/test_api.py" title="tests/test_api.py"><bdi>tests/test_api.py</bdi></a> <span class="add">+368</span><span class="del">-0</span></li><li><a href="chapter-05.html#file-49-c" data-file="tests/test_architecture.py" title="tests/test_architecture.py"><bdi>tests/test_architecture.py</bdi></a> <span class="add">+35</span><span class="del">-0</span></li><li><a href="chapter-03.html#file-50-c" data-file="tests/test_chunking.py" title="tests/test_chunking.py"><bdi>tests/test_chunking.py</bdi></a> <span class="add">+98</span><span class="del">-0</span></li><li><a href="chapter-02.html#file-51-c" data-file="tests/test_graph.py" title="tests/test_graph.py"><bdi>tests/test_graph.py</bdi></a> <span class="add">+114</span><span class="del">-0</span></li><li><a href="chapter-03.html#file-52-c" data-file="tests/test_ingest_cli.py" title="tests/test_ingest_cli.py"><bdi>tests/test_ingest_cli.py</bdi></a> <span class="add">+30</span><span class="del">-0</span></li><li><a href="chapter-05.html#file-53-c" data-file="tests/test_logging.py" title="tests/test_logging.py"><bdi>tests/test_logging.py</bdi></a> <span class="add">+21</span><span class="del">-0</span></li><li><a href="chapter-03.html#file-54-c" data-file="tests/test_numpy_store.py" title="tests/test_numpy_store.py"><bdi>tests/test_numpy_store.py</bdi></a> <span class="add">+95</span><span class="del">-0</span></li><li><a href="chapter-02.html#file-55-c" data-file="tests/test_prompts.py" title="tests/test_prompts.py"><bdi>tests/test_prompts.py</bdi></a> <span class="add">+24</span><span class="del">-0</span></li><li><a href="other-changes.html#file-56-c" data-file="uv.lock" title="uv.lock"><bdi>uv.lock</bdi></a> <span class="add">+1226</span><span class="del">-0</span></li></ul></nav></details>
+</nav>
+<main>
+<header class="report-header">
+  <h1><a href="index.html">helpdesk-rag: the whole project</a></h1>
+  <p class="target">whole project (empty tree..HEAD)</p>
+  <p class="coverage">2986 of 2986 changed lines shown in chapters (100%). Reader pass: 2 rounds, 6 questions answered, 1 still open.</p>
+  
+</header>
+<nav class="pager"><a class="prev" href="chapter-03.html">← 3. Where the excerpts come from: ingest, chunking, embeddings and the index</a><a class="next" href="chapter-05.html">5. Startup: settings, wiring and logging →</a></nav>
+<section class="chapter" data-files="src/helpdesk_rag/integrations/factory.py|src/helpdesk_rag/integrations/anthropic_llm.py|src/helpdesk_rag/integrations/ollama_llm.py|tests/test_adapters.py|tests/integration/test_providers_smoke.py"><h2 id="chapter-4">4. Generating the answer: Claude and Ollama adapters</h2><p class="chapter-viewed"></p><div class="intro"><p>The generate step of chapter 2 calls an <code>LLMClient</code>; this chapter shows the two implementations and how the factory picks one from <code>LLM_PROVIDER</code>. Each adapter turns its SDK&#39;s failures into the two domain errors, which is what lets the API map every provider problem to 502 or 504.</p>
+<figure class="diagram"><pre class="mermaid" data-source="flowchart LR
+  Call[generate] --&gt; T{outcome}
+  T --&gt;|text| OK[answer]
+  T --&gt;|text cut at the output limit| TR[answer, truncated true]
+  T --&gt;|timeout, incl. connect timeout| TO[LLMTimeoutError 504]
+  T --&gt;|rate limit, HTTP error, connection refused, no key| E[LLMError 502]
+  T --&gt;|refusal after fallbacks or empty text| E
+  classDef new fill:#dafbe1,stroke:#1a7f37
+  class Call,T,OK,TR,TO,E new">flowchart LR
+  Call[generate] --&gt; T{outcome}
+  T --&gt;|text| OK[answer]
+  T --&gt;|text cut at the output limit| TR[answer, truncated true]
+  T --&gt;|timeout, incl. connect timeout| TO[LLMTimeoutError 504]
+  T --&gt;|rate limit, HTTP error, connection refused, no key| E[LLMError 502]
+  T --&gt;|refusal after fallbacks or empty text| E
+  classDef new fill:#dafbe1,stroke:#1a7f37
+  class Call,T,OK,TR,TO,E new</pre></figure>
+<p>Every provider outcome ends in one of four places; the graph and the API never see SDK exceptions.</p></div><section class="file" data-path="src/helpdesk_rag/integrations/factory.py" data-hash="80fc7aa9">
+<header class="file-header"><span class="path">src/helpdesk_rag/integrations/factory.py</span><span class="status added">added</span><label class="viewed"><input type="checkbox" class="viewed-toggle"> Viewed</label></header>
+<div class="file-body"><div class="diff-col"><table class="diff unified"><colgroup><col class="num"><col class="num"><col class="code"></colgroup><tr class="hunk-header"><td colspan="3">@@ -0,0 +1,53 @@</td></tr><tr class="line add" data-old="" data-new="1"><td class="num old"></td><td class="num new">1</td><td class="code"><code class="language-python">&quot;&quot;&quot;Builds concrete adapters from Settings. The only place that maps config -&gt; provider class.&quot;&quot;&quot;</code></td></tr><tr class="line add" data-old="" data-new="2"><td class="num old"></td><td class="num new">2</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="3"><td class="num old"></td><td class="num new">3</td><td class="code"><code class="language-python">from __future__ import annotations</code></td></tr><tr class="line add" data-old="" data-new="4"><td class="num old"></td><td class="num new">4</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="5"><td class="num old"></td><td class="num new">5</td><td class="code"><code class="language-python">import logging</code></td></tr><tr class="line add" data-old="" data-new="6"><td class="num old"></td><td class="num new">6</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="7"><td class="num old"></td><td class="num new">7</td><td class="code"><code class="language-python">import numpy as np</code></td></tr><tr class="line add" data-old="" data-new="8"><td class="num old"></td><td class="num new">8</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="9"><td class="num old"></td><td class="num new">9</td><td class="code"><code class="language-python">from helpdesk_rag.config import Settings</code></td></tr><tr class="line add" data-old="" data-new="10"><td class="num old"></td><td class="num new">10</td><td class="code"><code class="language-python">from helpdesk_rag.domain import Chunk, IndexNotReadyError</code></td></tr><tr class="line add" data-old="" data-new="11"><td class="num old"></td><td class="num new">11</td><td class="code"><code class="language-python">from helpdesk_rag.integrations.numpy_store import NumpyVectorStore</code></td></tr><tr class="line add" data-old="" data-new="12"><td class="num old"></td><td class="num new">12</td><td class="code"><code class="language-python">from helpdesk_rag.ports import Embedder, LLMClient, VectorStore</code></td></tr><tr class="line add" data-old="" data-new="13"><td class="num old"></td><td class="num new">13</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="14"><td class="num old"></td><td class="num new">14</td><td class="code"><code class="language-python">logger = logging.getLogger(__name__)</code></td></tr><tr class="line add" data-old="" data-new="15"><td class="num old"></td><td class="num new">15</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="16"><td class="num old"></td><td class="num new">16</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="17"><td class="num old"></td><td class="num new">17</td><td class="code"><code class="language-python">def build_llm(settings: Settings) -&gt; LLMClient:</code></td></tr><tr class="line add" data-old="" data-new="18"><td class="num old"></td><td class="num new">18</td><td class="code"><code class="language-python">    if settings.llm_provider == &quot;anthropic&quot;:</code></td></tr><tr class="line add" data-old="" data-new="19"><td class="num old"></td><td class="num new">19</td><td class="code"><code class="language-python">        import anthropic</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="19"><td colspan="3"><div class="callout"><p>Provider SDKs are imported inside their branch, so only the selected provider&#39;s client is created.</p></div></td></tr><tr class="line add" data-old="" data-new="20"><td class="num old"></td><td class="num new">20</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="21"><td class="num old"></td><td class="num new">21</td><td class="code"><code class="language-python">        from helpdesk_rag.integrations.anthropic_llm import AnthropicLLM</code></td></tr><tr class="line add" data-old="" data-new="22"><td class="num old"></td><td class="num new">22</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="23"><td class="num old"></td><td class="num new">23</td><td class="code"><code class="language-python">        # Treat an empty value (e.g. `ANTHROPIC_API_KEY=` in .env) as &quot;not set&quot;.</code></td></tr><tr class="line add" data-old="" data-new="24"><td class="num old"></td><td class="num new">24</td><td class="code"><code class="language-python">        api_key = settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else None</code></td></tr><tr class="line add" data-old="" data-new="25"><td class="num old"></td><td class="num new">25</td><td class="code"><code class="language-python">        api_key = api_key or None</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="25"><td colspan="3"><div class="callout"><p>An empty <code>ANTHROPIC_API_KEY=</code> line in <code>.env</code> must not be sent as an empty key; <code>None</code> lets the SDK find credentials itself. With the pinned pydantic an empty secret is already falsy, so the line above handles it and this one is only a safety net.</p></div></td></tr><tr class="line add" data-old="" data-new="26"><td class="num old"></td><td class="num new">26</td><td class="code"><code class="language-python">        client = anthropic.AsyncAnthropic(</code></td></tr><tr class="line add" data-old="" data-new="27"><td class="num old"></td><td class="num new">27</td><td class="code"><code class="language-python">            api_key=api_key,  # None -&gt; SDK resolves ANTHROPIC_API_KEY / profile itself</code></td></tr><tr class="line add" data-old="" data-new="28"><td class="num old"></td><td class="num new">28</td><td class="code"><code class="language-python">            timeout=settings.llm_timeout_seconds,</code></td></tr><tr class="line add" data-old="" data-new="29"><td class="num old"></td><td class="num new">29</td><td class="code"><code class="language-python">            max_retries=settings.llm_max_retries,</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="29"><td colspan="3"><div class="callout"><p>The SDK retries 429, 5xx and connection errors with backoff. Its per-attempt timeout equals the graph&#39;s budget, and the graph&#39;s timer started earlier, so in practice the graph cancels a slow call first; both paths end in a 504.</p></div></td></tr><tr class="line add" data-old="" data-new="30"><td class="num old"></td><td class="num new">30</td><td class="code"><code class="language-python">        )</code></td></tr><tr class="line add" data-old="" data-new="31"><td class="num old"></td><td class="num new">31</td><td class="code"><code class="language-python">        return AnthropicLLM(</code></td></tr><tr class="line add" data-old="" data-new="32"><td class="num old"></td><td class="num new">32</td><td class="code"><code class="language-python">            client,</code></td></tr><tr class="line add" data-old="" data-new="33"><td class="num old"></td><td class="num new">33</td><td class="code"><code class="language-python">            model=settings.anthropic_model,</code></td></tr><tr class="line add" data-old="" data-new="34"><td class="num old"></td><td class="num new">34</td><td class="code"><code class="language-python">            max_tokens=settings.anthropic_max_tokens,</code></td></tr><tr class="line add" data-old="" data-new="35"><td class="num old"></td><td class="num new">35</td><td class="code"><code class="language-python">            effort=settings.anthropic_effort,</code></td></tr><tr class="line add" data-old="" data-new="36"><td class="num old"></td><td class="num new">36</td><td class="code"><code class="language-python">        )</code></td></tr><tr class="line add" data-old="" data-new="37"><td class="num old"></td><td class="num new">37</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="38"><td class="num old"></td><td class="num new">38</td><td class="code"><code class="language-python">    if settings.llm_provider == &quot;ollama&quot;:</code></td></tr><tr class="line add" data-old="" data-new="39"><td class="num old"></td><td class="num new">39</td><td class="code"><code class="language-python">        import ollama</code></td></tr><tr class="line add" data-old="" data-new="40"><td class="num old"></td><td class="num new">40</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="41"><td class="num old"></td><td class="num new">41</td><td class="code"><code class="language-python">        from helpdesk_rag.integrations.ollama_llm import OllamaLLM</code></td></tr><tr class="line add" data-old="" data-new="42"><td class="num old"></td><td class="num new">42</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="43"><td class="num old"></td><td class="num new">43</td><td class="code"><code class="language-python">        client = ollama.AsyncClient(host=settings.ollama_base_url, timeout=settings.llm_timeout_seconds)</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="43"><td colspan="3"><div class="callout"><p>Docker Compose points this at the <code>ollama</code> service; locally it is <code>localhost:11434</code>.</p></div></td></tr><tr class="line add" data-old="" data-new="44"><td class="num old"></td><td class="num new">44</td><td class="code"><code class="language-python">        return OllamaLLM(</code></td></tr><tr class="line add" data-old="" data-new="45"><td class="num old"></td><td class="num new">45</td><td class="code"><code class="language-python">            client,</code></td></tr><tr class="line add" data-old="" data-new="46"><td class="num old"></td><td class="num new">46</td><td class="code"><code class="language-python">            model=settings.ollama_model,</code></td></tr><tr class="line add" data-old="" data-new="47"><td class="num old"></td><td class="num new">47</td><td class="code"><code class="language-python">            num_ctx=settings.ollama_num_ctx,</code></td></tr><tr class="line add" data-old="" data-new="48"><td class="num old"></td><td class="num new">48</td><td class="code"><code class="language-python">            temperature=settings.ollama_temperature,</code></td></tr><tr class="line add" data-old="" data-new="49"><td class="num old"></td><td class="num new">49</td><td class="code"><code class="language-python">        )</code></td></tr><tr class="line add" data-old="" data-new="50"><td class="num old"></td><td class="num new">50</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="51"><td class="num old"></td><td class="num new">51</td><td class="code"><code class="language-python">    raise ValueError(f&quot;Unknown LLM_PROVIDER: {settings.llm_provider!r}&quot;)</code></td></tr><tr class="line add" data-old="" data-new="52"><td class="num old"></td><td class="num new">52</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="53"><td class="num old"></td><td class="num new">53</td><td class="code"><code class="language-python"></code></td></tr></table></div><aside class="notes-col"></aside></div>
+</section><section class="file" id="file-30-c" data-path="src/helpdesk_rag/integrations/anthropic_llm.py" data-hash="b742e3b9">
+<header class="file-header"><span class="path">src/helpdesk_rag/integrations/anthropic_llm.py</span><span class="status added">added</span><label class="viewed"><input type="checkbox" class="viewed-toggle"> Viewed</label></header>
+<div class="file-body"><div class="diff-col"><table class="diff unified"><colgroup><col class="num"><col class="num"><col class="code"></colgroup><tr class="hunk-header"><td colspan="3">@@ -0,0 +1,82 @@</td></tr><tr class="line add" data-old="" data-new="1"><td class="num old"></td><td class="num new">1</td><td class="code"><code class="language-python">&quot;&quot;&quot;Claude adapter (official `anthropic` SDK). All Anthropic-specific details live here.&quot;&quot;&quot;</code></td></tr><tr class="line add" data-old="" data-new="2"><td class="num old"></td><td class="num new">2</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="3"><td class="num old"></td><td class="num new">3</td><td class="code"><code class="language-python">from __future__ import annotations</code></td></tr><tr class="line add" data-old="" data-new="4"><td class="num old"></td><td class="num new">4</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="5"><td class="num old"></td><td class="num new">5</td><td class="code"><code class="language-python">import logging</code></td></tr><tr class="line add" data-old="" data-new="6"><td class="num old"></td><td class="num new">6</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="7"><td class="num old"></td><td class="num new">7</td><td class="code"><code class="language-python">import anthropic</code></td></tr><tr class="line add" data-old="" data-new="8"><td class="num old"></td><td class="num new">8</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="9"><td class="num old"></td><td class="num new">9</td><td class="code"><code class="language-python">from helpdesk_rag.domain import LLMError, LLMReply, LLMTimeoutError</code></td></tr><tr class="line add" data-old="" data-new="10"><td class="num old"></td><td class="num new">10</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="11"><td class="num old"></td><td class="num new">11</td><td class="code"><code class="language-python">logger = logging.getLogger(__name__)</code></td></tr><tr class="line add" data-old="" data-new="12"><td class="num old"></td><td class="num new">12</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="13"><td class="num old"></td><td class="num new">13</td><td class="code"><code class="language-python"># Server-side refusal fallbacks: if the primary model declines on policy grounds, the API</code></td></tr><tr class="line add" data-old="" data-new="14"><td class="num old"></td><td class="num new">14</td><td class="code"><code class="language-python"># re-runs the same request on a suitable fallback model inside the same call.</code></td></tr><tr class="line add" data-old="" data-new="15"><td class="num old"></td><td class="num new">15</td><td class="code"><code class="language-python">FALLBACK_BETA = &quot;server-side-fallback-2026-07-01&quot;</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="15"><td colspan="3"><div class="callout"><p>Opt-in beta: if the model declines on policy grounds (security articles can trip a classifier), the API re-runs the request on a fallback model inside the same call.</p></div></td></tr><tr class="line add" data-old="" data-new="16"><td class="num old"></td><td class="num new">16</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="17"><td class="num old"></td><td class="num new">17</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="18"><td class="num old"></td><td class="num new">18</td><td class="code"><code class="language-python">class AnthropicLLM:</code></td></tr><tr class="line add" data-old="" data-new="19"><td class="num old"></td><td class="num new">19</td><td class="code"><code class="language-python">    def __init__(</code></td></tr><tr class="line add" data-old="" data-new="20"><td class="num old"></td><td class="num new">20</td><td class="code"><code class="language-python">        self,</code></td></tr><tr class="line add" data-old="" data-new="21"><td class="num old"></td><td class="num new">21</td><td class="code"><code class="language-python">        client: anthropic.AsyncAnthropic,</code></td></tr><tr class="line add" data-old="" data-new="22"><td class="num old"></td><td class="num new">22</td><td class="code"><code class="language-python">        *,</code></td></tr><tr class="line add" data-old="" data-new="23"><td class="num old"></td><td class="num new">23</td><td class="code"><code class="language-python">        model: str,</code></td></tr><tr class="line add" data-old="" data-new="24"><td class="num old"></td><td class="num new">24</td><td class="code"><code class="language-python">        max_tokens: int,</code></td></tr><tr class="line add" data-old="" data-new="25"><td class="num old"></td><td class="num new">25</td><td class="code"><code class="language-python">        effort: str,</code></td></tr><tr class="line add" data-old="" data-new="26"><td class="num old"></td><td class="num new">26</td><td class="code"><code class="language-python">    ) -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="27"><td class="num old"></td><td class="num new">27</td><td class="code"><code class="language-python">        self._client = client</code></td></tr><tr class="line add" data-old="" data-new="28"><td class="num old"></td><td class="num new">28</td><td class="code"><code class="language-python">        self.model = model</code></td></tr><tr class="line add" data-old="" data-new="29"><td class="num old"></td><td class="num new">29</td><td class="code"><code class="language-python">        self._max_tokens = max_tokens</code></td></tr><tr class="line add" data-old="" data-new="30"><td class="num old"></td><td class="num new">30</td><td class="code"><code class="language-python">        self._effort = effort</code></td></tr><tr class="line add" data-old="" data-new="31"><td class="num old"></td><td class="num new">31</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="32"><td class="num old"></td><td class="num new">32</td><td class="code"><code class="language-python">    async def generate(self, system: str, prompt: str) -&gt; LLMReply:</code></td></tr><tr class="line add" data-old="" data-new="33"><td class="num old"></td><td class="num new">33</td><td class="code"><code class="language-python">        try:</code></td></tr><tr class="line add" data-old="" data-new="34"><td class="num old"></td><td class="num new">34</td><td class="code"><code class="language-python">            response = await self._client.beta.messages.create(</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="34"><td colspan="3"><div class="callout"><p>The beta namespace is needed for the fallback parameters. The integration test with a real key passed with these parameters on 2026-11-13; the offline suite cannot notice an SDK that rejects them (that would surface as a 500, see the type-error handling below).</p></div></td></tr><tr class="line add" data-old="" data-new="35"><td class="num old"></td><td class="num new">35</td><td class="code"><code class="language-python">                model=self.model,</code></td></tr><tr class="line add" data-old="" data-new="36"><td class="num old"></td><td class="num new">36</td><td class="code"><code class="language-python">                max_tokens=self._max_tokens,</code></td></tr><tr class="line add" data-old="" data-new="37"><td class="num old"></td><td class="num new">37</td><td class="code"><code class="language-python">                system=system,</code></td></tr><tr class="line add" data-old="" data-new="38"><td class="num old"></td><td class="num new">38</td><td class="code"><code class="language-python">                messages=[{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: prompt}],</code></td></tr><tr class="line add" data-old="" data-new="39"><td class="num old"></td><td class="num new">39</td><td class="code"><code class="language-python">                output_config={&quot;effort&quot;: self._effort},</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="39"><td colspan="3"><div class="callout"><p>Effort (<code>low</code> by default) controls thinking depth and cost. No temperature or thinking parameters are sent: this model rejects them.</p></div></td></tr><tr class="line add" data-old="" data-new="40"><td class="num old"></td><td class="num new">40</td><td class="code"><code class="language-python">                betas=[FALLBACK_BETA],</code></td></tr><tr class="line add" data-old="" data-new="41"><td class="num old"></td><td class="num new">41</td><td class="code"><code class="language-python">                fallbacks=&quot;default&quot;,</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="41"><td colspan="3"><div class="callout"><p><code>default</code> lets the API pick the fallback model by refusal category, so no model list is maintained here. The response names the model that served it, and the adapter logs it when it differs (below). These response fields come from the API documentation and stub tests; a real refusal or fallback was never triggered.</p></div></td></tr><tr class="line add" data-old="" data-new="42"><td class="num old"></td><td class="num new">42</td><td class="code"><code class="language-python">            )</code></td></tr><tr class="line add" data-old="" data-new="43"><td class="num old"></td><td class="num new">43</td><td class="code"><code class="language-python">        # APITimeoutError subclasses APIConnectionError, so it must be caught first.</code></td></tr><tr class="line add" data-old="" data-new="44"><td class="num old"></td><td class="num new">44</td><td class="code"><code class="language-python">        except anthropic.APITimeoutError as exc:</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="44"><td colspan="3"><div class="callout"><p>Must come before the connection-error clause because it is a subclass of it.</p></div></td></tr><tr class="line add" data-old="" data-new="45"><td class="num old"></td><td class="num new">45</td><td class="code"><code class="language-python">            raise LLMTimeoutError(&quot;Claude request timed out&quot;) from exc</code></td></tr><tr class="line add" data-old="" data-new="46"><td class="num old"></td><td class="num new">46</td><td class="code"><code class="language-python">        except anthropic.RateLimitError as exc:</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="46"><td colspan="3"><div class="callout"><p>The more specific SDK errors come before their parent classes, so each one gets its own message.</p></div></td></tr><tr class="line add" data-old="" data-new="47"><td class="num old"></td><td class="num new">47</td><td class="code"><code class="language-python">            raise LLMError(&quot;Claude rate limit exceeded (retries exhausted)&quot;) from exc</code></td></tr><tr class="line add" data-old="" data-new="48"><td class="num old"></td><td class="num new">48</td><td class="code"><code class="language-python">        except anthropic.APIStatusError as exc:</code></td></tr><tr class="line add" data-old="" data-new="49"><td class="num old"></td><td class="num new">49</td><td class="code"><code class="language-python">            raise LLMError(f&quot;Claude API returned HTTP {exc.status_code}&quot;) from exc</code></td></tr><tr class="line add" data-old="" data-new="50"><td class="num old"></td><td class="num new">50</td><td class="code"><code class="language-python">        except anthropic.APIConnectionError as exc:</code></td></tr><tr class="line add" data-old="" data-new="51"><td class="num old"></td><td class="num new">51</td><td class="code"><code class="language-python">            raise LLMError(&quot;Could not reach the Claude API&quot;) from exc</code></td></tr><tr class="line add" data-old="" data-new="52"><td class="num old"></td><td class="num new">52</td><td class="code"><code class="language-python">        # The SDK raises TypeError before sending when no credentials resolve</code></td></tr><tr class="line add" data-old="" data-new="53"><td class="num old"></td><td class="num new">53</td><td class="code"><code class="language-python">        # (no ANTHROPIC_API_KEY, auth token or profile).</code></td></tr><tr class="line add" data-old="" data-new="54"><td class="num old"></td><td class="num new">54</td><td class="code"><code class="language-python">        except TypeError as exc:</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="54"><td colspan="3"><div class="callout"><p>With no credentials the SDK raises a <code>TypeError</code> before sending. Only that case becomes a 502; any other <code>TypeError</code> is a bug and stays a 500. Checked with the pinned SDK: with no key and with an empty key it raises &quot;Could not resolve authentication method...&quot;, which this filter matches.</p></div></td></tr><tr class="line add" data-old="" data-new="55"><td class="num old"></td><td class="num new">55</td><td class="code"><code class="language-python">            if &quot;authentication&quot; not in str(exc).lower():</code></td></tr><tr class="line add" data-old="" data-new="56"><td class="num old"></td><td class="num new">56</td><td class="code"><code class="language-python">                raise  # a genuine bug (e.g. SDK signature change) must surface as a 500</code></td></tr><tr class="line add" data-old="" data-new="57"><td class="num old"></td><td class="num new">57</td><td class="code"><code class="language-python">            logger.error(&quot;Claude client could not build the request: %s&quot;, exc)</code></td></tr><tr class="line add" data-old="" data-new="58"><td class="num old"></td><td class="num new">58</td><td class="code"><code class="language-python">            raise LLMError(&quot;Claude client is not configured (missing API key?)&quot;) from exc</code></td></tr><tr class="line add" data-old="" data-new="59"><td class="num old"></td><td class="num new">59</td><td class="code"><code class="language-python">        # Any other SDK error (e.g. APIResponseValidationError) is still a provider failure.</code></td></tr><tr class="line add" data-old="" data-new="60"><td class="num old"></td><td class="num new">60</td><td class="code"><code class="language-python">        except anthropic.APIError as exc:</code></td></tr><tr class="line add" data-old="" data-new="61"><td class="num old"></td><td class="num new">61</td><td class="code"><code class="language-python">            raise LLMError(f&quot;Claude API error: {type(exc).__name__}&quot;) from exc</code></td></tr><tr class="line add" data-old="" data-new="62"><td class="num old"></td><td class="num new">62</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="63"><td class="num old"></td><td class="num new">63</td><td class="code"><code class="language-python">        # Always check stop_reason before reading content.</code></td></tr><tr class="line add" data-old="" data-new="64"><td class="num old"></td><td class="num new">64</td><td class="code"><code class="language-python">        if response.stop_reason == &quot;refusal&quot;:</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="64"><td colspan="3"><div class="callout"><p>Checked before reading content: a refusal that survived the fallback chain becomes an LLM error (502).</p></div></td></tr><tr class="line add" data-old="" data-new="65"><td class="num old"></td><td class="num new">65</td><td class="code"><code class="language-python">            category = getattr(getattr(response, &quot;stop_details&quot;, None), &quot;category&quot;, None)</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="65"><td colspan="3"><div class="callout"><p>Reads the refusal category for the log without failing if the response carries no stop details.</p></div></td></tr><tr class="line add" data-old="" data-new="66"><td class="num old"></td><td class="num new">66</td><td class="code"><code class="language-python">            raise LLMError(f&quot;Claude declined to answer (category={category})&quot;)</code></td></tr><tr class="line add" data-old="" data-new="67"><td class="num old"></td><td class="num new">67</td><td class="code"><code class="language-python">        truncated = response.stop_reason == &quot;max_tokens&quot;</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="67"><td colspan="3"><div class="callout"><p>A cut-off answer is still returned, but flagged: <code>truncated</code> goes into the reply and on to the API response, and a warning is logged. With a 16,000-token output cap (thinking included) and answers of a few steps, it is not expected in practice.</p></div></td></tr><tr class="line add" data-old="" data-new="68"><td class="num old"></td><td class="num new">68</td><td class="code"><code class="language-python">        if truncated:</code></td></tr><tr class="line add" data-old="" data-new="69"><td class="num old"></td><td class="num new">69</td><td class="code"><code class="language-python">            logger.warning(&quot;Claude answer truncated at max_tokens=%s&quot;, self._max_tokens)</code></td></tr><tr class="line add" data-old="" data-new="70"><td class="num old"></td><td class="num new">70</td><td class="code"><code class="language-python">        # With server-side fallbacks, a declined request is answered by another model;</code></td></tr><tr class="line add" data-old="" data-new="71"><td class="num old"></td><td class="num new">71</td><td class="code"><code class="language-python">        # the response names the model that actually served it.</code></td></tr><tr class="line add" data-old="" data-new="72"><td class="num old"></td><td class="num new">72</td><td class="code"><code class="language-python">        served_by = getattr(response, &quot;model&quot;, None)</code></td></tr><tr class="line add" data-old="" data-new="73"><td class="num old"></td><td class="num new">73</td><td class="code"><code class="language-python">        if served_by and served_by != self.model:</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="73"><td colspan="3"><div class="callout"><p>With server-side fallbacks the response names the model that actually answered; a different name means a fallback ran, and the warning records which model it was.</p></div></td></tr><tr class="line add" data-old="" data-new="74"><td class="num old"></td><td class="num new">74</td><td class="code"><code class="language-python">            logger.warning(&quot;Claude request served by fallback model %s (requested %s)&quot;, served_by, self.model)</code></td></tr><tr class="line add" data-old="" data-new="75"><td class="num old"></td><td class="num new">75</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="76"><td class="num old"></td><td class="num new">76</td><td class="code"><code class="language-python">        text = &quot;&quot;.join(block.text for block in response.content if block.type == &quot;text&quot;).strip()</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="76"><td colspan="3"><div class="callout"><p>Only text blocks are kept; thinking blocks are skipped.</p></div></td></tr><tr class="line add" data-old="" data-new="77"><td class="num old"></td><td class="num new">77</td><td class="code"><code class="language-python">        if not text:</code></td></tr><tr class="line add" data-old="" data-new="78"><td class="num old"></td><td class="num new">78</td><td class="code"><code class="language-python">            raise LLMError(f&quot;Claude returned no text (stop_reason={response.stop_reason})&quot;)</code></td></tr><tr class="line add" data-old="" data-new="79"><td class="num old"></td><td class="num new">79</td><td class="code"><code class="language-python">        return LLMReply(text=text, truncated=truncated)</code></td></tr><tr class="line add" data-old="" data-new="80"><td class="num old"></td><td class="num new">80</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="81"><td class="num old"></td><td class="num new">81</td><td class="code"><code class="language-python">    async def aclose(self) -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="82"><td class="num old"></td><td class="num new">82</td><td class="code"><code class="language-python">        await self._client.close()</code></td></tr></table></div><aside class="notes-col"></aside></div>
+</section><section class="file" id="file-34-c" data-path="src/helpdesk_rag/integrations/ollama_llm.py" data-hash="36acc549">
+<header class="file-header"><span class="path">src/helpdesk_rag/integrations/ollama_llm.py</span><span class="status added">added</span><label class="viewed"><input type="checkbox" class="viewed-toggle"> Viewed</label></header>
+<div class="file-body"><div class="diff-col"><table class="diff unified"><colgroup><col class="num"><col class="num"><col class="code"></colgroup><tr class="hunk-header"><td colspan="3">@@ -0,0 +1,58 @@</td></tr><tr class="line add" data-old="" data-new="1"><td class="num old"></td><td class="num new">1</td><td class="code"><code class="language-python">&quot;&quot;&quot;Local Ollama adapter (official `ollama` Python client). No API key, no paid service.&quot;&quot;&quot;</code></td></tr><tr class="line add" data-old="" data-new="2"><td class="num old"></td><td class="num new">2</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="3"><td class="num old"></td><td class="num new">3</td><td class="code"><code class="language-python">from __future__ import annotations</code></td></tr><tr class="line add" data-old="" data-new="4"><td class="num old"></td><td class="num new">4</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="5"><td class="num old"></td><td class="num new">5</td><td class="code"><code class="language-python">import logging</code></td></tr><tr class="line add" data-old="" data-new="6"><td class="num old"></td><td class="num new">6</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="7"><td class="num old"></td><td class="num new">7</td><td class="code"><code class="language-python">import httpx</code></td></tr><tr class="line add" data-old="" data-new="8"><td class="num old"></td><td class="num new">8</td><td class="code"><code class="language-python">import ollama</code></td></tr><tr class="line add" data-old="" data-new="9"><td class="num old"></td><td class="num new">9</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="10"><td class="num old"></td><td class="num new">10</td><td class="code"><code class="language-python">from helpdesk_rag.domain import LLMError, LLMReply, LLMTimeoutError</code></td></tr><tr class="line add" data-old="" data-new="11"><td class="num old"></td><td class="num new">11</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="12"><td class="num old"></td><td class="num new">12</td><td class="code"><code class="language-python">logger = logging.getLogger(__name__)</code></td></tr><tr class="line add" data-old="" data-new="13"><td class="num old"></td><td class="num new">13</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="14"><td class="num old"></td><td class="num new">14</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="15"><td class="num old"></td><td class="num new">15</td><td class="code"><code class="language-python">class OllamaLLM:</code></td></tr><tr class="line add" data-old="" data-new="16"><td class="num old"></td><td class="num new">16</td><td class="code"><code class="language-python">    def __init__(</code></td></tr><tr class="line add" data-old="" data-new="17"><td class="num old"></td><td class="num new">17</td><td class="code"><code class="language-python">        self,</code></td></tr><tr class="line add" data-old="" data-new="18"><td class="num old"></td><td class="num new">18</td><td class="code"><code class="language-python">        client: ollama.AsyncClient,</code></td></tr><tr class="line add" data-old="" data-new="19"><td class="num old"></td><td class="num new">19</td><td class="code"><code class="language-python">        *,</code></td></tr><tr class="line add" data-old="" data-new="20"><td class="num old"></td><td class="num new">20</td><td class="code"><code class="language-python">        model: str,</code></td></tr><tr class="line add" data-old="" data-new="21"><td class="num old"></td><td class="num new">21</td><td class="code"><code class="language-python">        num_ctx: int,</code></td></tr><tr class="line add" data-old="" data-new="22"><td class="num old"></td><td class="num new">22</td><td class="code"><code class="language-python">        temperature: float,</code></td></tr><tr class="line add" data-old="" data-new="23"><td class="num old"></td><td class="num new">23</td><td class="code"><code class="language-python">    ) -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="24"><td class="num old"></td><td class="num new">24</td><td class="code"><code class="language-python">        self._client = client</code></td></tr><tr class="line add" data-old="" data-new="25"><td class="num old"></td><td class="num new">25</td><td class="code"><code class="language-python">        self.model = model</code></td></tr><tr class="line add" data-old="" data-new="26"><td class="num old"></td><td class="num new">26</td><td class="code"><code class="language-python">        self._options = {&quot;num_ctx&quot;: num_ctx, &quot;temperature&quot;: temperature}</code></td></tr><tr class="line add" data-old="" data-new="27"><td class="num old"></td><td class="num new">27</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="28"><td class="num old"></td><td class="num new">28</td><td class="code"><code class="language-python">    async def generate(self, system: str, prompt: str) -&gt; LLMReply:</code></td></tr><tr class="line add" data-old="" data-new="29"><td class="num old"></td><td class="num new">29</td><td class="code"><code class="language-python">        try:</code></td></tr><tr class="line add" data-old="" data-new="30"><td class="num old"></td><td class="num new">30</td><td class="code"><code class="language-python">            response = await self._client.chat(</code></td></tr><tr class="line add" data-old="" data-new="31"><td class="num old"></td><td class="num new">31</td><td class="code"><code class="language-python">                model=self.model,</code></td></tr><tr class="line add" data-old="" data-new="32"><td class="num old"></td><td class="num new">32</td><td class="code"><code class="language-python">                messages=[</code></td></tr><tr class="line add" data-old="" data-new="33"><td class="num old"></td><td class="num new">33</td><td class="code"><code class="language-python">                    {&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: system},</code></td></tr><tr class="line add" data-old="" data-new="34"><td class="num old"></td><td class="num new">34</td><td class="code"><code class="language-python">                    {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: prompt},</code></td></tr><tr class="line add" data-old="" data-new="35"><td class="num old"></td><td class="num new">35</td><td class="code"><code class="language-python">                ],</code></td></tr><tr class="line add" data-old="" data-new="36"><td class="num old"></td><td class="num new">36</td><td class="code"><code class="language-python">                options=self._options,</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="36"><td colspan="3"><div class="callout"><p><code>num_ctx</code> and <code>temperature</code> from settings; the context window must fit the system prompt plus <code>top_k</code> excerpts.</p></div></td></tr><tr class="line add" data-old="" data-new="37"><td class="num old"></td><td class="num new">37</td><td class="code"><code class="language-python">            )</code></td></tr><tr class="line add" data-old="" data-new="38"><td class="num old"></td><td class="num new">38</td><td class="code"><code class="language-python">        except httpx.TimeoutException as exc:</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="38"><td colspan="3"><div class="callout"><p>Caught before the generic HTTP error because it is a subclass of it. It also covers a connect timeout: a host that silently drops packets ends as 504, while a refused connection is a 502 (checked).</p></div></td></tr><tr class="line add" data-old="" data-new="39"><td class="num old"></td><td class="num new">39</td><td class="code"><code class="language-python">            raise LLMTimeoutError(&quot;Ollama request timed out&quot;) from exc</code></td></tr><tr class="line add" data-old="" data-new="40"><td class="num old"></td><td class="num new">40</td><td class="code"><code class="language-python">        except ollama.ResponseError as exc:</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="40"><td colspan="3"><div class="callout"><p>For example a 404 when <code>ollama pull</code> was not run; it becomes a 502 with the cause in the log.</p></div></td></tr><tr class="line add" data-old="" data-new="41"><td class="num old"></td><td class="num new">41</td><td class="code"><code class="language-python">            # e.g. 404 &quot;model not found&quot; when `ollama pull` was not run.</code></td></tr><tr class="line add" data-old="" data-new="42"><td class="num old"></td><td class="num new">42</td><td class="code"><code class="language-python">            raise LLMError(f&quot;Ollama error: {exc.error} (HTTP {exc.status_code})&quot;) from exc</code></td></tr><tr class="line add" data-old="" data-new="43"><td class="num old"></td><td class="num new">43</td><td class="code"><code class="language-python">        except (ConnectionError, httpx.HTTPError) as exc:</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="43"><td colspan="3"><div class="callout"><p>The ollama client turns a refused connection into the built-in ConnectionError (&quot;Failed to connect to Ollama...&quot;, checked); httpx.HTTPError catches the remaining transport errors.</p></div></td></tr><tr class="line add" data-old="" data-new="44"><td class="num old"></td><td class="num new">44</td><td class="code"><code class="language-python">            raise LLMError(f&quot;Could not reach Ollama: {exc}&quot;) from exc</code></td></tr><tr class="line add" data-old="" data-new="45"><td class="num old"></td><td class="num new">45</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="46"><td class="num old"></td><td class="num new">46</td><td class="code"><code class="language-python">        text = (response.message.content or &quot;&quot;).strip()</code></td></tr><tr class="line add" data-old="" data-new="47"><td class="num old"></td><td class="num new">47</td><td class="code"><code class="language-python">        if not text:</code></td></tr><tr class="line add" data-old="" data-new="48"><td class="num old"></td><td class="num new">48</td><td class="code"><code class="language-python">            raise LLMError(&quot;Ollama returned an empty answer&quot;)</code></td></tr><tr class="line add" data-old="" data-new="49"><td class="num old"></td><td class="num new">49</td><td class="code"><code class="language-python">        # done_reason &quot;length&quot; means generation stopped at the token limit, not at a natural end.</code></td></tr><tr class="line add" data-old="" data-new="50"><td class="num old"></td><td class="num new">50</td><td class="code"><code class="language-python">        truncated = getattr(response, &quot;done_reason&quot;, None) == &quot;length&quot;</code></td></tr><tr class="line add" data-old="" data-new="51"><td class="num old"></td><td class="num new">51</td><td class="code"><code class="language-python">        if truncated:</code></td></tr><tr class="line add" data-old="" data-new="52"><td class="num old"></td><td class="num new">52</td><td class="code"><code class="language-python">            logger.warning(&quot;Ollama answer truncated at the token limit&quot;)</code></td></tr><tr class="line add" data-old="" data-new="53"><td class="num old"></td><td class="num new">53</td><td class="code"><code class="language-python">        return LLMReply(text=text, truncated=truncated)</code></td></tr><tr class="line add" data-old="" data-new="54"><td class="num old"></td><td class="num new">54</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="55"><td class="num old"></td><td class="num new">55</td><td class="code"><code class="language-python">    async def aclose(self) -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="56"><td class="num old"></td><td class="num new">56</td><td class="code"><code class="language-python">        close = getattr(self._client, &quot;close&quot;, None)</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="56"><td colspan="3"><div class="callout"><p>The ollama client (0.6.3) has close(), so the connection pool is closed at shutdown; the getattr only guards versions without it. The app lifespan uses the same optional-close pattern.</p></div></td></tr><tr class="line add" data-old="" data-new="57"><td class="num old"></td><td class="num new">57</td><td class="code"><code class="language-python">        if close is not None:</code></td></tr><tr class="line add" data-old="" data-new="58"><td class="num old"></td><td class="num new">58</td><td class="code"><code class="language-python">            await close()</code></td></tr></table></div><aside class="notes-col"></aside></div>
+</section><section class="file" id="file-47-c" data-path="tests/test_adapters.py" data-hash="d4f0c038">
+<header class="file-header"><span class="path">tests/test_adapters.py</span><span class="status added">added</span><label class="viewed"><input type="checkbox" class="viewed-toggle"> Viewed</label></header><div class="covers"><span class="covers-label">Covers</span><p>Pins the Claude request shape (effort, fallback beta, no sampling or thinking parameters), text extraction, the truncation flag, the fallback-model warning, refusal and empty answers, the SDK error mapping and the Ollama equivalents, against stub SDK clients. Real HTTP is only exercised by the integration tests.</p></div>
+<div class="file-body"><div class="diff-col"><table class="diff unified"><colgroup><col class="num"><col class="num"><col class="code"></colgroup><tr class="hunk-header"><td colspan="3">@@ -0,0 +1,206 @@</td></tr><tr class="line add" data-old="" data-new="1"><td class="num old"></td><td class="num new">1</td><td class="code"><code class="language-python">&quot;&quot;&quot;Provider adapters, tested against stub SDK clients (no network).&quot;&quot;&quot;</code></td></tr><tr class="line add" data-old="" data-new="2"><td class="num old"></td><td class="num new">2</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="3"><td class="num old"></td><td class="num new">3</td><td class="code"><code class="language-python">from __future__ import annotations</code></td></tr><tr class="line add" data-old="" data-new="4"><td class="num old"></td><td class="num new">4</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="5"><td class="num old"></td><td class="num new">5</td><td class="code"><code class="language-python">from types import SimpleNamespace</code></td></tr><tr class="line add" data-old="" data-new="6"><td class="num old"></td><td class="num new">6</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="7"><td class="num old"></td><td class="num new">7</td><td class="code"><code class="language-python">import anthropic</code></td></tr><tr class="line add" data-old="" data-new="8"><td class="num old"></td><td class="num new">8</td><td class="code"><code class="language-python">import httpx</code></td></tr><tr class="line add" data-old="" data-new="9"><td class="num old"></td><td class="num new">9</td><td class="code"><code class="language-python">import httpx2</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="9"><td colspan="3"><div class="callout"><p><code>httpx2</code> is the HTTP library the anthropic SDK (1.x and later) is built on; its request and response objects are needed to construct real SDK exceptions. The Ollama client still uses <code>httpx</code>.</p></div></td></tr><tr class="line add" data-old="" data-new="10"><td class="num old"></td><td class="num new">10</td><td class="code"><code class="language-python">import ollama</code></td></tr><tr class="line add" data-old="" data-new="11"><td class="num old"></td><td class="num new">11</td><td class="code"><code class="language-python">import pytest</code></td></tr><tr class="line add" data-old="" data-new="12"><td class="num old"></td><td class="num new">12</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="13"><td class="num old"></td><td class="num new">13</td><td class="code"><code class="language-python">from helpdesk_rag.config import Settings</code></td></tr><tr class="line add" data-old="" data-new="14"><td class="num old"></td><td class="num new">14</td><td class="code"><code class="language-python">from helpdesk_rag.domain import LLMError, LLMReply, LLMTimeoutError</code></td></tr><tr class="line add" data-old="" data-new="15"><td class="num old"></td><td class="num new">15</td><td class="code"><code class="language-python">from helpdesk_rag.integrations.anthropic_llm import FALLBACK_BETA, AnthropicLLM</code></td></tr><tr class="line add" data-old="" data-new="16"><td class="num old"></td><td class="num new">16</td><td class="code"><code class="language-python">from helpdesk_rag.integrations.factory import build_llm</code></td></tr><tr class="line add" data-old="" data-new="17"><td class="num old"></td><td class="num new">17</td><td class="code"><code class="language-python">from helpdesk_rag.integrations.ollama_llm import OllamaLLM</code></td></tr><tr class="line add" data-old="" data-new="18"><td class="num old"></td><td class="num new">18</td><td class="code"><code class="language-python">from tests.conftest import REPO_ROOT</code></td></tr><tr class="line add" data-old="" data-new="19"><td class="num old"></td><td class="num new">19</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="20"><td class="num old"></td><td class="num new">20</td><td class="code"><code class="language-python"># --- Anthropic ---------------------------------------------------------------------------</code></td></tr><tr class="line add" data-old="" data-new="21"><td class="num old"></td><td class="num new">21</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="22"><td class="num old"></td><td class="num new">22</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="23"><td class="num old"></td><td class="num new">23</td><td class="code"><code class="language-python">class _StubBetaMessages:</code></td></tr><tr class="line add" data-old="" data-new="24"><td class="num old"></td><td class="num new">24</td><td class="code"><code class="language-python">    def __init__(self, result) -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="25"><td class="num old"></td><td class="num new">25</td><td class="code"><code class="language-python">        self.result = result</code></td></tr><tr class="line add" data-old="" data-new="26"><td class="num old"></td><td class="num new">26</td><td class="code"><code class="language-python">        self.kwargs: dict | None = None</code></td></tr><tr class="line add" data-old="" data-new="27"><td class="num old"></td><td class="num new">27</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="28"><td class="num old"></td><td class="num new">28</td><td class="code"><code class="language-python">    async def create(self, **kwargs):</code></td></tr><tr class="line add" data-old="" data-new="29"><td class="num old"></td><td class="num new">29</td><td class="code"><code class="language-python">        self.kwargs = kwargs</code></td></tr><tr class="line add" data-old="" data-new="30"><td class="num old"></td><td class="num new">30</td><td class="code"><code class="language-python">        if isinstance(self.result, Exception):</code></td></tr><tr class="line add" data-old="" data-new="31"><td class="num old"></td><td class="num new">31</td><td class="code"><code class="language-python">            raise self.result</code></td></tr><tr class="line add" data-old="" data-new="32"><td class="num old"></td><td class="num new">32</td><td class="code"><code class="language-python">        return self.result</code></td></tr><tr class="line add" data-old="" data-new="33"><td class="num old"></td><td class="num new">33</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="34"><td class="num old"></td><td class="num new">34</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="35"><td class="num old"></td><td class="num new">35</td><td class="code"><code class="language-python">def _anthropic(result) -&gt; tuple[AnthropicLLM, _StubBetaMessages]:</code></td></tr><tr class="line add" data-old="" data-new="36"><td class="num old"></td><td class="num new">36</td><td class="code"><code class="language-python">    messages = _StubBetaMessages(result)</code></td></tr><tr class="line add" data-old="" data-new="37"><td class="num old"></td><td class="num new">37</td><td class="code"><code class="language-python">    client = SimpleNamespace(beta=SimpleNamespace(messages=messages))</code></td></tr><tr class="line add" data-old="" data-new="38"><td class="num old"></td><td class="num new">38</td><td class="code"><code class="language-python">    return AnthropicLLM(client, model=&quot;claude-opus-5-5&quot;, max_tokens=16000, effort=&quot;low&quot;), messages</code></td></tr><tr class="line add" data-old="" data-new="39"><td class="num old"></td><td class="num new">39</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="40"><td class="num old"></td><td class="num new">40</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="41"><td class="num old"></td><td class="num new">41</td><td class="code"><code class="language-python">def _message(*blocks, stop_reason=&quot;end_turn&quot;, stop_details=None, model=&quot;claude-opus-5-5&quot;):</code></td></tr><tr class="line add" data-old="" data-new="42"><td class="num old"></td><td class="num new">42</td><td class="code"><code class="language-python">    return SimpleNamespace(</code></td></tr><tr class="line add" data-old="" data-new="43"><td class="num old"></td><td class="num new">43</td><td class="code"><code class="language-python">        content=list(blocks), stop_reason=stop_reason, stop_details=stop_details, model=model</code></td></tr><tr class="line add" data-old="" data-new="44"><td class="num old"></td><td class="num new">44</td><td class="code"><code class="language-python">    )</code></td></tr><tr class="line add" data-old="" data-new="45"><td class="num old"></td><td class="num new">45</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="46"><td class="num old"></td><td class="num new">46</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="47"><td class="num old"></td><td class="num new">47</td><td class="code"><code class="language-python">def _text(text: str):</code></td></tr><tr class="line add" data-old="" data-new="48"><td class="num old"></td><td class="num new">48</td><td class="code"><code class="language-python">    return SimpleNamespace(type=&quot;text&quot;, text=text)</code></td></tr><tr class="line add" data-old="" data-new="49"><td class="num old"></td><td class="num new">49</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="50"><td class="num old"></td><td class="num new">50</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="51"><td class="num old"></td><td class="num new">51</td><td class="code"><code class="language-python">_REQUEST = httpx2.Request(&quot;POST&quot;, &quot;https://api.anthropic.com/v1/messages&quot;)</code></td></tr><tr class="line add" data-old="" data-new="52"><td class="num old"></td><td class="num new">52</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="53"><td class="num old"></td><td class="num new">53</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="54"><td class="num old"></td><td class="num new">54</td><td class="code"><code class="language-python">async def test_anthropic_request_shape_and_text_extraction() -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="55"><td class="num old"></td><td class="num new">55</td><td class="code"><code class="language-python">    thinking = SimpleNamespace(type=&quot;thinking&quot;, thinking=&quot;&quot;, signature=&quot;sig&quot;)</code></td></tr><tr class="line add" data-old="" data-new="56"><td class="num old"></td><td class="num new">56</td><td class="code"><code class="language-python">    llm, messages = _anthropic(_message(thinking, _text(&quot;Step 1. &quot;), _text(&quot;Done [a#1]&quot;)))</code></td></tr><tr class="line add" data-old="" data-new="57"><td class="num old"></td><td class="num new">57</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="58"><td class="num old"></td><td class="num new">58</td><td class="code"><code class="language-python">    assert await llm.generate(&quot;SYS&quot;, &quot;PROMPT&quot;) == LLMReply(&quot;Step 1. Done [a#1]&quot;, truncated=False)</code></td></tr><tr class="line add" data-old="" data-new="59"><td class="num old"></td><td class="num new">59</td><td class="code"><code class="language-python">    kwargs = messages.kwargs</code></td></tr><tr class="line add" data-old="" data-new="60"><td class="num old"></td><td class="num new">60</td><td class="code"><code class="language-python">    assert kwargs[&quot;model&quot;] == &quot;claude-opus-5-5&quot;</code></td></tr><tr class="line add" data-old="" data-new="61"><td class="num old"></td><td class="num new">61</td><td class="code"><code class="language-python">    assert kwargs[&quot;system&quot;] == &quot;SYS&quot;</code></td></tr><tr class="line add" data-old="" data-new="62"><td class="num old"></td><td class="num new">62</td><td class="code"><code class="language-python">    assert kwargs[&quot;messages&quot;] == [{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;PROMPT&quot;}]</code></td></tr><tr class="line add" data-old="" data-new="63"><td class="num old"></td><td class="num new">63</td><td class="code"><code class="language-python">    assert kwargs[&quot;output_config&quot;] == {&quot;effort&quot;: &quot;low&quot;}</code></td></tr><tr class="line add" data-old="" data-new="64"><td class="num old"></td><td class="num new">64</td><td class="code"><code class="language-python">    assert kwargs[&quot;betas&quot;] == [FALLBACK_BETA]</code></td></tr><tr class="line add" data-old="" data-new="65"><td class="num old"></td><td class="num new">65</td><td class="code"><code class="language-python">    assert kwargs[&quot;fallbacks&quot;] == &quot;default&quot;</code></td></tr><tr class="line add" data-old="" data-new="66"><td class="num old"></td><td class="num new">66</td><td class="code"><code class="language-python">    for forbidden in (&quot;temperature&quot;, &quot;top_p&quot;, &quot;top_k&quot;, &quot;thinking&quot;):</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="66"><td colspan="3"><div class="callout"><p>Pins that the request never carries sampling or thinking parameters, which the model would reject.</p></div></td></tr><tr class="line add" data-old="" data-new="67"><td class="num old"></td><td class="num new">67</td><td class="code"><code class="language-python">        assert forbidden not in kwargs</code></td></tr><tr class="line add" data-old="" data-new="68"><td class="num old"></td><td class="num new">68</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="69"><td class="num old"></td><td class="num new">69</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="70"><td class="num old"></td><td class="num new">70</td><td class="code"><code class="language-python">async def test_anthropic_refusal_is_llm_error() -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="71"><td class="num old"></td><td class="num new">71</td><td class="code"><code class="language-python">    details = SimpleNamespace(type=&quot;refusal&quot;, category=&quot;cyber&quot;, explanation=&quot;...&quot;)</code></td></tr><tr class="line add" data-old="" data-new="72"><td class="num old"></td><td class="num new">72</td><td class="code"><code class="language-python">    llm, _ = _anthropic(_message(_text(&quot;partial&quot;), stop_reason=&quot;refusal&quot;, stop_details=details))</code></td></tr><tr class="line add" data-old="" data-new="73"><td class="num old"></td><td class="num new">73</td><td class="code"><code class="language-python">    with pytest.raises(LLMError, match=&quot;declined&quot;):</code></td></tr><tr class="line add" data-old="" data-new="74"><td class="num old"></td><td class="num new">74</td><td class="code"><code class="language-python">        await llm.generate(&quot;s&quot;, &quot;p&quot;)</code></td></tr><tr class="line add" data-old="" data-new="75"><td class="num old"></td><td class="num new">75</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="76"><td class="num old"></td><td class="num new">76</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="77"><td class="num old"></td><td class="num new">77</td><td class="code"><code class="language-python">async def test_anthropic_max_tokens_is_flagged_as_truncated() -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="78"><td class="num old"></td><td class="num new">78</td><td class="code"><code class="language-python">    llm, _ = _anthropic(_message(_text(&quot;Step 1. Open the por&quot;), stop_reason=&quot;max_tokens&quot;))</code></td></tr><tr class="line add" data-old="" data-new="79"><td class="num old"></td><td class="num new">79</td><td class="code"><code class="language-python">    assert await llm.generate(&quot;s&quot;, &quot;p&quot;) == LLMReply(&quot;Step 1. Open the por&quot;, truncated=True)</code></td></tr><tr class="line add" data-old="" data-new="80"><td class="num old"></td><td class="num new">80</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="81"><td class="num old"></td><td class="num new">81</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="82"><td class="num old"></td><td class="num new">82</td><td class="code"><code class="language-python">async def test_anthropic_logs_when_a_fallback_model_served(caplog) -&gt; None:</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="82"><td colspan="3"><div class="callout"><p>The stub response names another model, as the API does after a fallback; the warning must name it, and a same-model reply must not log.</p></div></td></tr><tr class="line add" data-old="" data-new="83"><td class="num old"></td><td class="num new">83</td><td class="code"><code class="language-python">    llm, _ = _anthropic(_message(_text(&quot;Answer [a#1]&quot;), model=&quot;claude-opus-4-8&quot;))</code></td></tr><tr class="line add" data-old="" data-new="84"><td class="num old"></td><td class="num new">84</td><td class="code"><code class="language-python">    with caplog.at_level(&quot;WARNING&quot;, logger=&quot;helpdesk_rag.integrations.anthropic_llm&quot;):</code></td></tr><tr class="line add" data-old="" data-new="85"><td class="num old"></td><td class="num new">85</td><td class="code"><code class="language-python">        reply = await llm.generate(&quot;s&quot;, &quot;p&quot;)</code></td></tr><tr class="line add" data-old="" data-new="86"><td class="num old"></td><td class="num new">86</td><td class="code"><code class="language-python">    assert reply.text == &quot;Answer [a#1]&quot;</code></td></tr><tr class="line add" data-old="" data-new="87"><td class="num old"></td><td class="num new">87</td><td class="code"><code class="language-python">    assert any(&quot;fallback model claude-opus-4-8&quot; in r.getMessage() for r in caplog.records)</code></td></tr><tr class="line add" data-old="" data-new="88"><td class="num old"></td><td class="num new">88</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="89"><td class="num old"></td><td class="num new">89</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="90"><td class="num old"></td><td class="num new">90</td><td class="code"><code class="language-python">async def test_anthropic_same_model_logs_no_fallback(caplog) -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="91"><td class="num old"></td><td class="num new">91</td><td class="code"><code class="language-python">    llm, _ = _anthropic(_message(_text(&quot;Answer [a#1]&quot;)))</code></td></tr><tr class="line add" data-old="" data-new="92"><td class="num old"></td><td class="num new">92</td><td class="code"><code class="language-python">    with caplog.at_level(&quot;WARNING&quot;, logger=&quot;helpdesk_rag.integrations.anthropic_llm&quot;):</code></td></tr><tr class="line add" data-old="" data-new="93"><td class="num old"></td><td class="num new">93</td><td class="code"><code class="language-python">        await llm.generate(&quot;s&quot;, &quot;p&quot;)</code></td></tr><tr class="line add" data-old="" data-new="94"><td class="num old"></td><td class="num new">94</td><td class="code"><code class="language-python">    assert not any(&quot;fallback&quot; in r.getMessage() for r in caplog.records)</code></td></tr><tr class="line add" data-old="" data-new="95"><td class="num old"></td><td class="num new">95</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="96"><td class="num old"></td><td class="num new">96</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="97"><td class="num old"></td><td class="num new">97</td><td class="code"><code class="language-python">async def test_anthropic_empty_text_is_llm_error() -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="98"><td class="num old"></td><td class="num new">98</td><td class="code"><code class="language-python">    llm, _ = _anthropic(_message())</code></td></tr><tr class="line add" data-old="" data-new="99"><td class="num old"></td><td class="num new">99</td><td class="code"><code class="language-python">    with pytest.raises(LLMError):</code></td></tr><tr class="line add" data-old="" data-new="100"><td class="num old"></td><td class="num new">100</td><td class="code"><code class="language-python">        await llm.generate(&quot;s&quot;, &quot;p&quot;)</code></td></tr><tr class="line add" data-old="" data-new="101"><td class="num old"></td><td class="num new">101</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="102"><td class="num old"></td><td class="num new">102</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="103"><td class="num old"></td><td class="num new">103</td><td class="code"><code class="language-python">@pytest.mark.parametrize(</code></td></tr><tr class="line add" data-old="" data-new="104"><td class="num old"></td><td class="num new">104</td><td class="code"><code class="language-python">    (&quot;exc&quot;, &quot;expected&quot;),</code></td></tr><tr class="line add" data-old="" data-new="105"><td class="num old"></td><td class="num new">105</td><td class="code"><code class="language-python">    [</code></td></tr><tr class="line add" data-old="" data-new="106"><td class="num old"></td><td class="num new">106</td><td class="code"><code class="language-python">        (anthropic.APITimeoutError(request=_REQUEST), LLMTimeoutError),</code></td></tr><tr class="line add" data-old="" data-new="107"><td class="num old"></td><td class="num new">107</td><td class="code"><code class="language-python">        (anthropic.APIConnectionError(request=_REQUEST), LLMError),</code></td></tr><tr class="line add" data-old="" data-new="108"><td class="num old"></td><td class="num new">108</td><td class="code"><code class="language-python">        (</code></td></tr><tr class="line add" data-old="" data-new="109"><td class="num old"></td><td class="num new">109</td><td class="code"><code class="language-python">            anthropic.RateLimitError(</code></td></tr><tr class="line add" data-old="" data-new="110"><td class="num old"></td><td class="num new">110</td><td class="code"><code class="language-python">                &quot;rate limited&quot;, response=httpx2.Response(429, request=_REQUEST), body=None</code></td></tr><tr class="line add" data-old="" data-new="111"><td class="num old"></td><td class="num new">111</td><td class="code"><code class="language-python">            ),</code></td></tr><tr class="line add" data-old="" data-new="112"><td class="num old"></td><td class="num new">112</td><td class="code"><code class="language-python">            LLMError,</code></td></tr><tr class="line add" data-old="" data-new="113"><td class="num old"></td><td class="num new">113</td><td class="code"><code class="language-python">        ),</code></td></tr><tr class="line add" data-old="" data-new="114"><td class="num old"></td><td class="num new">114</td><td class="code"><code class="language-python">        (</code></td></tr><tr class="line add" data-old="" data-new="115"><td class="num old"></td><td class="num new">115</td><td class="code"><code class="language-python">            anthropic.InternalServerError(</code></td></tr><tr class="line add" data-old="" data-new="116"><td class="num old"></td><td class="num new">116</td><td class="code"><code class="language-python">                &quot;overloaded&quot;, response=httpx2.Response(529, request=_REQUEST), body=None</code></td></tr><tr class="line add" data-old="" data-new="117"><td class="num old"></td><td class="num new">117</td><td class="code"><code class="language-python">            ),</code></td></tr><tr class="line add" data-old="" data-new="118"><td class="num old"></td><td class="num new">118</td><td class="code"><code class="language-python">            LLMError,</code></td></tr><tr class="line add" data-old="" data-new="119"><td class="num old"></td><td class="num new">119</td><td class="code"><code class="language-python">        ),</code></td></tr><tr class="line add" data-old="" data-new="120"><td class="num old"></td><td class="num new">120</td><td class="code"><code class="language-python">        (TypeError(&quot;Could not resolve authentication method.&quot;), LLMError),</code></td></tr><tr class="line add" data-old="" data-new="121"><td class="num old"></td><td class="num new">121</td><td class="code"><code class="language-python">        (</code></td></tr><tr class="line add" data-old="" data-new="122"><td class="num old"></td><td class="num new">122</td><td class="code"><code class="language-python">            anthropic.APIResponseValidationError(</code></td></tr><tr class="line add" data-old="" data-new="123"><td class="num old"></td><td class="num new">123</td><td class="code"><code class="language-python">                response=httpx2.Response(200, request=_REQUEST), body=None</code></td></tr><tr class="line add" data-old="" data-new="124"><td class="num old"></td><td class="num new">124</td><td class="code"><code class="language-python">            ),</code></td></tr><tr class="line add" data-old="" data-new="125"><td class="num old"></td><td class="num new">125</td><td class="code"><code class="language-python">            LLMError,</code></td></tr><tr class="line add" data-old="" data-new="126"><td class="num old"></td><td class="num new">126</td><td class="code"><code class="language-python">        ),</code></td></tr><tr class="line add" data-old="" data-new="127"><td class="num old"></td><td class="num new">127</td><td class="code"><code class="language-python">        (anthropic.APIError(&quot;unexpected&quot;, _REQUEST, body=None), LLMError),</code></td></tr><tr class="line add" data-old="" data-new="128"><td class="num old"></td><td class="num new">128</td><td class="code"><code class="language-python">    ],</code></td></tr><tr class="line add" data-old="" data-new="129"><td class="num old"></td><td class="num new">129</td><td class="code"><code class="language-python">    ids=[</code></td></tr><tr class="line add" data-old="" data-new="130"><td class="num old"></td><td class="num new">130</td><td class="code"><code class="language-python">        &quot;timeout&quot;, &quot;connection&quot;, &quot;rate-limit&quot;, &quot;server-error&quot;, &quot;missing-credentials&quot;,</code></td></tr><tr class="line add" data-old="" data-new="131"><td class="num old"></td><td class="num new">131</td><td class="code"><code class="language-python">        &quot;response-validation&quot;, &quot;generic-api-error&quot;,</code></td></tr><tr class="line add" data-old="" data-new="132"><td class="num old"></td><td class="num new">132</td><td class="code"><code class="language-python">    ],</code></td></tr><tr class="line add" data-old="" data-new="133"><td class="num old"></td><td class="num new">133</td><td class="code"><code class="language-python">)</code></td></tr><tr class="line add" data-old="" data-new="134"><td class="num old"></td><td class="num new">134</td><td class="code"><code class="language-python">async def test_anthropic_errors_are_mapped(exc, expected) -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="135"><td class="num old"></td><td class="num new">135</td><td class="code"><code class="language-python">    llm, _ = _anthropic(exc)</code></td></tr><tr class="line add" data-old="" data-new="136"><td class="num old"></td><td class="num new">136</td><td class="code"><code class="language-python">    with pytest.raises(expected) as info:</code></td></tr><tr class="line add" data-old="" data-new="137"><td class="num old"></td><td class="num new">137</td><td class="code"><code class="language-python">        await llm.generate(&quot;s&quot;, &quot;p&quot;)</code></td></tr><tr class="line add" data-old="" data-new="138"><td class="num old"></td><td class="num new">138</td><td class="code"><code class="language-python">    assert type(info.value) is expected</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="138"><td colspan="3"><div class="callout"><p>Exact type, not isinstance: a timeout must not pass where a plain LLM error is expected, and the reverse.</p></div></td></tr><tr class="line add" data-old="" data-new="139"><td class="num old"></td><td class="num new">139</td><td class="code"><code class="language-python">    assert info.value.__cause__ is exc</code></td></tr><tr class="line add" data-old="" data-new="140"><td class="num old"></td><td class="num new">140</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="141"><td class="num old"></td><td class="num new">141</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="142"><td class="num old"></td><td class="num new">142</td><td class="code"><code class="language-python">async def test_anthropic_unrelated_type_error_is_not_masked() -&gt; None:</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="142"><td colspan="3"><div class="callout"><p>Guards the narrow handling of type errors: a real bug must not be disguised as a provider error.</p></div></td></tr><tr class="line add" data-old="" data-new="143"><td class="num old"></td><td class="num new">143</td><td class="code"><code class="language-python">    exc = TypeError(&quot;create() got an unexpected keyword argument &#39;fallbacks&#39;&quot;)</code></td></tr><tr class="line add" data-old="" data-new="144"><td class="num old"></td><td class="num new">144</td><td class="code"><code class="language-python">    llm, _ = _anthropic(exc)</code></td></tr><tr class="line add" data-old="" data-new="145"><td class="num old"></td><td class="num new">145</td><td class="code"><code class="language-python">    with pytest.raises(TypeError) as info:</code></td></tr><tr class="line add" data-old="" data-new="146"><td class="num old"></td><td class="num new">146</td><td class="code"><code class="language-python">        await llm.generate(&quot;s&quot;, &quot;p&quot;)</code></td></tr><tr class="line add" data-old="" data-new="147"><td class="num old"></td><td class="num new">147</td><td class="code"><code class="language-python">    assert info.value is exc</code></td></tr><tr class="line add" data-old="" data-new="148"><td class="num old"></td><td class="num new">148</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="149"><td class="num old"></td><td class="num new">149</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="150"><td class="num old"></td><td class="num new">150</td><td class="code"><code class="language-python"># --- Ollama ------------------------------------------------------------------------------</code></td></tr><tr class="line add" data-old="" data-new="151"><td class="num old"></td><td class="num new">151</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="152"><td class="num old"></td><td class="num new">152</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="153"><td class="num old"></td><td class="num new">153</td><td class="code"><code class="language-python">class _StubOllama:</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="153"><td colspan="3"><div class="callout"><p>Same shape as the Anthropic stub above; the two differ only in the SDK method they imitate.</p></div></td></tr><tr class="line add" data-old="" data-new="154"><td class="num old"></td><td class="num new">154</td><td class="code"><code class="language-python">    def __init__(self, result) -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="155"><td class="num old"></td><td class="num new">155</td><td class="code"><code class="language-python">        self.result = result</code></td></tr><tr class="line add" data-old="" data-new="156"><td class="num old"></td><td class="num new">156</td><td class="code"><code class="language-python">        self.kwargs: dict | None = None</code></td></tr><tr class="line add" data-old="" data-new="157"><td class="num old"></td><td class="num new">157</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="158"><td class="num old"></td><td class="num new">158</td><td class="code"><code class="language-python">    async def chat(self, **kwargs):</code></td></tr><tr class="line add" data-old="" data-new="159"><td class="num old"></td><td class="num new">159</td><td class="code"><code class="language-python">        self.kwargs = kwargs</code></td></tr><tr class="line add" data-old="" data-new="160"><td class="num old"></td><td class="num new">160</td><td class="code"><code class="language-python">        if isinstance(self.result, Exception):</code></td></tr><tr class="line add" data-old="" data-new="161"><td class="num old"></td><td class="num new">161</td><td class="code"><code class="language-python">            raise self.result</code></td></tr><tr class="line add" data-old="" data-new="162"><td class="num old"></td><td class="num new">162</td><td class="code"><code class="language-python">        return self.result</code></td></tr><tr class="line add" data-old="" data-new="163"><td class="num old"></td><td class="num new">163</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="164"><td class="num old"></td><td class="num new">164</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="165"><td class="num old"></td><td class="num new">165</td><td class="code"><code class="language-python">def _ollama(result) -&gt; tuple[OllamaLLM, _StubOllama]:</code></td></tr><tr class="line add" data-old="" data-new="166"><td class="num old"></td><td class="num new">166</td><td class="code"><code class="language-python">    client = _StubOllama(result)</code></td></tr><tr class="line add" data-old="" data-new="167"><td class="num old"></td><td class="num new">167</td><td class="code"><code class="language-python">    return OllamaLLM(client, model=&quot;llama3.1:8b&quot;, num_ctx=8192, temperature=0.1), client</code></td></tr><tr class="line add" data-old="" data-new="168"><td class="num old"></td><td class="num new">168</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="169"><td class="num old"></td><td class="num new">169</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="170"><td class="num old"></td><td class="num new">170</td><td class="code"><code class="language-python">async def test_ollama_success() -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="171"><td class="num old"></td><td class="num new">171</td><td class="code"><code class="language-python">    llm, client = _ollama(SimpleNamespace(message=SimpleNamespace(content=&quot;  Answer [x#1] &quot;)))</code></td></tr><tr class="line add" data-old="" data-new="172"><td class="num old"></td><td class="num new">172</td><td class="code"><code class="language-python">    assert await llm.generate(&quot;SYS&quot;, &quot;PROMPT&quot;) == LLMReply(&quot;Answer [x#1]&quot;, truncated=False)</code></td></tr><tr class="line add" data-old="" data-new="173"><td class="num old"></td><td class="num new">173</td><td class="code"><code class="language-python">    assert client.kwargs[&quot;model&quot;] == &quot;llama3.1:8b&quot;</code></td></tr><tr class="line add" data-old="" data-new="174"><td class="num old"></td><td class="num new">174</td><td class="code"><code class="language-python">    assert client.kwargs[&quot;messages&quot;][0] == {&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: &quot;SYS&quot;}</code></td></tr><tr class="line add" data-old="" data-new="175"><td class="num old"></td><td class="num new">175</td><td class="code"><code class="language-python">    assert client.kwargs[&quot;messages&quot;][1] == {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;PROMPT&quot;}</code></td></tr><tr class="line add" data-old="" data-new="176"><td class="num old"></td><td class="num new">176</td><td class="code"><code class="language-python">    assert client.kwargs[&quot;options&quot;][&quot;num_ctx&quot;] == 8192</code></td></tr><tr class="line add" data-old="" data-new="177"><td class="num old"></td><td class="num new">177</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="178"><td class="num old"></td><td class="num new">178</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="179"><td class="num old"></td><td class="num new">179</td><td class="code"><code class="language-python">@pytest.mark.parametrize(</code></td></tr><tr class="line add" data-old="" data-new="180"><td class="num old"></td><td class="num new">180</td><td class="code"><code class="language-python">    (&quot;exc&quot;, &quot;expected&quot;),</code></td></tr><tr class="line add" data-old="" data-new="181"><td class="num old"></td><td class="num new">181</td><td class="code"><code class="language-python">    [</code></td></tr><tr class="line add" data-old="" data-new="182"><td class="num old"></td><td class="num new">182</td><td class="code"><code class="language-python">        (httpx.ReadTimeout(&quot;slow&quot;), LLMTimeoutError),</code></td></tr><tr class="line add" data-old="" data-new="183"><td class="num old"></td><td class="num new">183</td><td class="code"><code class="language-python">        (ollama.ResponseError(&quot;model &#39;llama3.1:8b&#39; not found&quot;, 404), LLMError),</code></td></tr><tr class="line add" data-old="" data-new="184"><td class="num old"></td><td class="num new">184</td><td class="code"><code class="language-python">        (ConnectionError(&quot;Failed to connect to Ollama&quot;), LLMError),</code></td></tr><tr class="line add" data-old="" data-new="185"><td class="num old"></td><td class="num new">185</td><td class="code"><code class="language-python">    ],</code></td></tr><tr class="line add" data-old="" data-new="186"><td class="num old"></td><td class="num new">186</td><td class="code"><code class="language-python">    ids=[&quot;timeout&quot;, &quot;model-missing&quot;, &quot;not-running&quot;],</code></td></tr><tr class="line add" data-old="" data-new="187"><td class="num old"></td><td class="num new">187</td><td class="code"><code class="language-python">)</code></td></tr><tr class="line add" data-old="" data-new="188"><td class="num old"></td><td class="num new">188</td><td class="code"><code class="language-python">async def test_ollama_errors_are_mapped(exc, expected) -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="189"><td class="num old"></td><td class="num new">189</td><td class="code"><code class="language-python">    llm, _ = _ollama(exc)</code></td></tr><tr class="line add" data-old="" data-new="190"><td class="num old"></td><td class="num new">190</td><td class="code"><code class="language-python">    with pytest.raises(expected) as info:</code></td></tr><tr class="line add" data-old="" data-new="191"><td class="num old"></td><td class="num new">191</td><td class="code"><code class="language-python">        await llm.generate(&quot;s&quot;, &quot;p&quot;)</code></td></tr><tr class="line add" data-old="" data-new="192"><td class="num old"></td><td class="num new">192</td><td class="code"><code class="language-python">    assert type(info.value) is expected</code></td></tr><tr class="line add" data-old="" data-new="193"><td class="num old"></td><td class="num new">193</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="194"><td class="num old"></td><td class="num new">194</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="195"><td class="num old"></td><td class="num new">195</td><td class="code"><code class="language-python">async def test_ollama_length_limit_is_flagged_as_truncated() -&gt; None:</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="195"><td colspan="3"><div class="callout"><p>Ollama reports a stop at the token limit as done_reason length; the reply must carry the flag.</p></div></td></tr><tr class="line add" data-old="" data-new="196"><td class="num old"></td><td class="num new">196</td><td class="code"><code class="language-python">    response = SimpleNamespace(message=SimpleNamespace(content=&quot;Step 1. Op&quot;), done_reason=&quot;length&quot;)</code></td></tr><tr class="line add" data-old="" data-new="197"><td class="num old"></td><td class="num new">197</td><td class="code"><code class="language-python">    llm, _ = _ollama(response)</code></td></tr><tr class="line add" data-old="" data-new="198"><td class="num old"></td><td class="num new">198</td><td class="code"><code class="language-python">    assert await llm.generate(&quot;s&quot;, &quot;p&quot;) == LLMReply(&quot;Step 1. Op&quot;, truncated=True)</code></td></tr><tr class="line add" data-old="" data-new="199"><td class="num old"></td><td class="num new">199</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="200"><td class="num old"></td><td class="num new">200</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="201"><td class="num old"></td><td class="num new">201</td><td class="code"><code class="language-python">async def test_ollama_empty_answer_is_error() -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="202"><td class="num old"></td><td class="num new">202</td><td class="code"><code class="language-python">    llm, _ = _ollama(SimpleNamespace(message=SimpleNamespace(content=&quot;&quot;)))</code></td></tr><tr class="line add" data-old="" data-new="203"><td class="num old"></td><td class="num new">203</td><td class="code"><code class="language-python">    with pytest.raises(LLMError):</code></td></tr><tr class="line add" data-old="" data-new="204"><td class="num old"></td><td class="num new">204</td><td class="code"><code class="language-python">        await llm.generate(&quot;s&quot;, &quot;p&quot;)</code></td></tr><tr class="line add" data-old="" data-new="205"><td class="num old"></td><td class="num new">205</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="206"><td class="num old"></td><td class="num new">206</td><td class="code"><code class="language-python"></code></td></tr></table></div><aside class="notes-col"></aside></div>
+</section><section class="file" data-path="tests/test_adapters.py" data-hash="d4f0c038">
+<header class="file-header"><span class="path">tests/test_adapters.py</span><span class="status added">added</span><label class="viewed"><input type="checkbox" class="viewed-toggle"> Viewed</label></header><div class="covers"><span class="covers-label">Covers</span><p>Pins that the configured timeout, retries and Ollama URL reach the real SDK client objects. It does not send requests.</p></div>
+<div class="file-body"><div class="diff-col"><table class="diff unified"><colgroup><col class="num"><col class="num"><col class="code"></colgroup><tr class="hunk-header"><td colspan="3">@@ -0,0 +244,25 @@</td></tr><tr class="line add" data-old="" data-new="244"><td class="num old"></td><td class="num new">244</td><td class="code"><code class="language-python">def test_build_llm_passes_settings_to_the_anthropic_client() -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="245"><td class="num old"></td><td class="num new">245</td><td class="code"><code class="language-python">    settings = Settings(</code></td></tr><tr class="line add" data-old="" data-new="246"><td class="num old"></td><td class="num new">246</td><td class="code"><code class="language-python">        _env_file=None,</code></td></tr><tr class="line add" data-old="" data-new="247"><td class="num old"></td><td class="num new">247</td><td class="code"><code class="language-python">        llm_provider=&quot;anthropic&quot;,</code></td></tr><tr class="line add" data-old="" data-new="248"><td class="num old"></td><td class="num new">248</td><td class="code"><code class="language-python">        anthropic_api_key=&quot;k&quot;,</code></td></tr><tr class="line add" data-old="" data-new="249"><td class="num old"></td><td class="num new">249</td><td class="code"><code class="language-python">        llm_timeout_seconds=7.0,</code></td></tr><tr class="line add" data-old="" data-new="250"><td class="num old"></td><td class="num new">250</td><td class="code"><code class="language-python">        llm_max_retries=5,</code></td></tr><tr class="line add" data-old="" data-new="251"><td class="num old"></td><td class="num new">251</td><td class="code"><code class="language-python">    )</code></td></tr><tr class="line add" data-old="" data-new="252"><td class="num old"></td><td class="num new">252</td><td class="code"><code class="language-python">    client = build_llm(settings)._client</code></td></tr><tr class="line add" data-old="" data-new="253"><td class="num old"></td><td class="num new">253</td><td class="code"><code class="language-python">    assert client.timeout == 7.0</code></td></tr><tr class="line add" data-old="" data-new="254"><td class="num old"></td><td class="num new">254</td><td class="code"><code class="language-python">    assert client.max_retries == 5</code></td></tr><tr class="line add" data-old="" data-new="255"><td class="num old"></td><td class="num new">255</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="256"><td class="num old"></td><td class="num new">256</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="257"><td class="num old"></td><td class="num new">257</td><td class="code"><code class="language-python">def test_build_llm_passes_settings_to_the_ollama_client() -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="258"><td class="num old"></td><td class="num new">258</td><td class="code"><code class="language-python">    settings = Settings(</code></td></tr><tr class="line add" data-old="" data-new="259"><td class="num old"></td><td class="num new">259</td><td class="code"><code class="language-python">        _env_file=None,</code></td></tr><tr class="line add" data-old="" data-new="260"><td class="num old"></td><td class="num new">260</td><td class="code"><code class="language-python">        llm_provider=&quot;ollama&quot;,</code></td></tr><tr class="line add" data-old="" data-new="261"><td class="num old"></td><td class="num new">261</td><td class="code"><code class="language-python">        ollama_base_url=&quot;http://ollama:11434&quot;,</code></td></tr><tr class="line add" data-old="" data-new="262"><td class="num old"></td><td class="num new">262</td><td class="code"><code class="language-python">        llm_timeout_seconds=7.0,</code></td></tr><tr class="line add" data-old="" data-new="263"><td class="num old"></td><td class="num new">263</td><td class="code"><code class="language-python">    )</code></td></tr><tr class="line add" data-old="" data-new="264"><td class="num old"></td><td class="num new">264</td><td class="code"><code class="language-python">    http_client = build_llm(settings)._client._client  # ollama.AsyncClient -&gt; httpx.AsyncClient</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="264"><td colspan="3"><div class="callout"><p>Reaches into private SDK attributes (the ollama client wraps an httpx client) because neither SDK exposes these settings publicly; an SDK upgrade can break this test without a real regression.</p></div></td></tr><tr class="line add" data-old="" data-new="265"><td class="num old"></td><td class="num new">265</td><td class="code"><code class="language-python">    assert str(http_client.base_url).rstrip(&quot;/&quot;) == &quot;http://ollama:11434&quot;</code></td></tr><tr class="line add" data-old="" data-new="266"><td class="num old"></td><td class="num new">266</td><td class="code"><code class="language-python">    assert http_client.timeout.read == 7.0</code></td></tr><tr class="line add" data-old="" data-new="267"><td class="num old"></td><td class="num new">267</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="268"><td class="num old"></td><td class="num new">268</td><td class="code"><code class="language-python"></code></td></tr></table></div><aside class="notes-col"></aside></div>
+</section><section class="file" data-path="tests/integration/test_providers_smoke.py" data-hash="cf87268b">
+<header class="file-header"><span class="path">tests/integration/test_providers_smoke.py</span><span class="status added">added</span><label class="viewed"><input type="checkbox" class="viewed-toggle"> Viewed</label></header><div class="covers"><span class="covers-label">Covers</span><p>End to end against the real Claude API and a real Ollama server: health, ingest at startup and an answered question citing the password article. Each test skips when its provider is unavailable, so a default run proves nothing about them.</p></div>
+<div class="file-body"><div class="diff-col"><table class="diff unified"><colgroup><col class="num"><col class="num"><col class="code"></colgroup><tr class="hunk-header"><td colspan="3">@@ -0,0 +1,73 @@</td></tr><tr class="line add" data-old="" data-new="1"><td class="num old"></td><td class="num new">1</td><td class="code"><code class="language-python">&quot;&quot;&quot;Real-provider smoke tests. Deselected by default; run with:</code></td></tr><tr class="line add" data-old="" data-new="2"><td class="num old"></td><td class="num new">2</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="3"><td class="num old"></td><td class="num new">3</td><td class="code"><code class="language-python">    uv run pytest -m integration</code></td></tr><tr class="line add" data-old="" data-new="4"><td class="num old"></td><td class="num new">4</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="5"><td class="num old"></td><td class="num new">5</td><td class="code"><code class="language-python">Each test skips itself when its provider is not available (no API key / Ollama not running).</code></td></tr><tr class="line add" data-old="" data-new="6"><td class="num old"></td><td class="num new">6</td><td class="code"><code class="language-python">They use the real fastembed model (downloaded on first use) and the shipped sample docs.</code></td></tr><tr class="line add" data-old="" data-new="7"><td class="num old"></td><td class="num new">7</td><td class="code"><code class="language-python">&quot;&quot;&quot;</code></td></tr><tr class="line add" data-old="" data-new="8"><td class="num old"></td><td class="num new">8</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="9"><td class="num old"></td><td class="num new">9</td><td class="code"><code class="language-python">from __future__ import annotations</code></td></tr><tr class="line add" data-old="" data-new="10"><td class="num old"></td><td class="num new">10</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="11"><td class="num old"></td><td class="num new">11</td><td class="code"><code class="language-python">import os</code></td></tr><tr class="line add" data-old="" data-new="12"><td class="num old"></td><td class="num new">12</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="13"><td class="num old"></td><td class="num new">13</td><td class="code"><code class="language-python">import httpx</code></td></tr><tr class="line add" data-old="" data-new="14"><td class="num old"></td><td class="num new">14</td><td class="code"><code class="language-python">import pytest</code></td></tr><tr class="line add" data-old="" data-new="15"><td class="num old"></td><td class="num new">15</td><td class="code"><code class="language-python">from fastapi.testclient import TestClient</code></td></tr><tr class="line add" data-old="" data-new="16"><td class="num old"></td><td class="num new">16</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="17"><td class="num old"></td><td class="num new">17</td><td class="code"><code class="language-python">from helpdesk_rag.api.app import create_app</code></td></tr><tr class="line add" data-old="" data-new="18"><td class="num old"></td><td class="num new">18</td><td class="code"><code class="language-python">from helpdesk_rag.config import Settings</code></td></tr><tr class="line add" data-old="" data-new="19"><td class="num old"></td><td class="num new">19</td><td class="code"><code class="language-python">from tests.conftest import DOCS_DIR</code></td></tr><tr class="line add" data-old="" data-new="20"><td class="num old"></td><td class="num new">20</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="21"><td class="num old"></td><td class="num new">21</td><td class="code"><code class="language-python">pytestmark = pytest.mark.integration</code></td></tr><tr class="line add" data-old="" data-new="22"><td class="num old"></td><td class="num new">22</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="23"><td class="num old"></td><td class="num new">23</td><td class="code"><code class="language-python">QUESTION = &quot;How do I reset my password if I forgot it?&quot;</code></td></tr><tr class="line add" data-old="" data-new="24"><td class="num old"></td><td class="num new">24</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="25"><td class="num old"></td><td class="num new">25</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="26"><td class="num old"></td><td class="num new">26</td><td class="code"><code class="language-python">def _settings(tmp_path, **overrides) -&gt; Settings:</code></td></tr><tr class="line add" data-old="" data-new="27"><td class="num old"></td><td class="num new">27</td><td class="code"><code class="language-python">    return Settings(docs_dir=DOCS_DIR, index_dir=tmp_path / &quot;index&quot;, ingest_on_startup=True, **overrides)</code></td></tr><tr class="line add" data-old="" data-new="28"><td class="num old"></td><td class="num new">28</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="29"><td class="num old"></td><td class="num new">29</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="30"><td class="num old"></td><td class="num new">30</td><td class="code"><code class="language-python">def _ask_and_check(settings: Settings) -&gt; dict:</code></td></tr><tr class="line add" data-old="" data-new="31"><td class="num old"></td><td class="num new">31</td><td class="code"><code class="language-python">    with TestClient(create_app(settings)) as client:</code></td></tr><tr class="line add" data-old="" data-new="32"><td class="num old"></td><td class="num new">32</td><td class="code"><code class="language-python">        health = client.get(&quot;/health&quot;).json()</code></td></tr><tr class="line add" data-old="" data-new="33"><td class="num old"></td><td class="num new">33</td><td class="code"><code class="language-python">        assert health[&quot;index_ready&quot;] is True</code></td></tr><tr class="line add" data-old="" data-new="34"><td class="num old"></td><td class="num new">34</td><td class="code"><code class="language-python">        assert health[&quot;llm_provider&quot;] == settings.llm_provider</code></td></tr><tr class="line add" data-old="" data-new="35"><td class="num old"></td><td class="num new">35</td><td class="code"><code class="language-python">        response = client.post(&quot;/ask&quot;, json={&quot;question&quot;: QUESTION})</code></td></tr><tr class="line add" data-old="" data-new="36"><td class="num old"></td><td class="num new">36</td><td class="code"><code class="language-python">    assert response.status_code == 200, response.text</code></td></tr><tr class="line add" data-old="" data-new="37"><td class="num old"></td><td class="num new">37</td><td class="code"><code class="language-python">    body = response.json()</code></td></tr><tr class="line add" data-old="" data-new="38"><td class="num old"></td><td class="num new">38</td><td class="code"><code class="language-python">    assert body[&quot;status&quot;] == &quot;answered&quot;</code></td></tr><tr class="line add" data-old="" data-new="39"><td class="num old"></td><td class="num new">39</td><td class="code"><code class="language-python">    assert body[&quot;answer&quot;].strip()</code></td></tr><tr class="line add" data-old="" data-new="40"><td class="num old"></td><td class="num new">40</td><td class="code"><code class="language-python">    assert any(s[&quot;doc_id&quot;] == &quot;password-reset&quot; for s in body[&quot;sources&quot;])</code></td></tr><tr class="line add" data-old="" data-new="41"><td class="num old"></td><td class="num new">41</td><td class="code"><code class="language-python">    return body</code></td></tr><tr class="line add" data-old="" data-new="42"><td class="num old"></td><td class="num new">42</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="43"><td class="num old"></td><td class="num new">43</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="44"><td class="num old"></td><td class="num new">44</td><td class="code"><code class="language-python">def test_claude_end_to_end(tmp_path) -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="45"><td class="num old"></td><td class="num new">45</td><td class="code"><code class="language-python">    if not (os.getenv(&quot;ANTHROPIC_API_KEY&quot;) or os.getenv(&quot;ANTHROPIC_AUTH_TOKEN&quot;)):</code></td></tr><tr class="line add" data-old="" data-new="46"><td class="num old"></td><td class="num new">46</td><td class="code"><code class="language-python">        pytest.skip(&quot;ANTHROPIC_API_KEY not set&quot;)</code></td></tr><tr class="line add" data-old="" data-new="47"><td class="num old"></td><td class="num new">47</td><td class="code"><code class="language-python">    body = _ask_and_check(_settings(tmp_path, llm_provider=&quot;anthropic&quot;, _env_file=None))</code></td></tr><tr class="line add" data-old="" data-new="48"><td class="num old"></td><td class="num new">48</td><td class="code"><code class="language-python">    assert &quot;password-reset#&quot; in body[&quot;answer&quot;]  # Claude follows the citation format</code></td></tr><tr class="line add" data-old="" data-new="49"><td class="num old"></td><td class="num new">49</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="50"><td class="num old"></td><td class="num new">50</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="51"><td class="num old"></td><td class="num new">51</td><td class="code"><code class="language-python">def test_ollama_end_to_end(tmp_path, monkeypatch) -&gt; None:</code></td></tr><tr class="line add" data-old="" data-new="52"><td class="num old"></td><td class="num new">52</td><td class="code"><code class="language-python">    monkeypatch.delenv(&quot;ANTHROPIC_API_KEY&quot;, raising=False)  # prove no key is needed</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="52"><td colspan="3"><div class="callout"><p>Proves local mode works with no API key at all.</p></div></td></tr><tr class="line add" data-old="" data-new="53"><td class="num old"></td><td class="num new">53</td><td class="code"><code class="language-python">    base_url = os.getenv(&quot;OLLAMA_BASE_URL&quot;, &quot;http://localhost:11434&quot;)</code></td></tr><tr class="line add" data-old="" data-new="54"><td class="num old"></td><td class="num new">54</td><td class="code"><code class="language-python">    model = os.getenv(&quot;OLLAMA_MODEL&quot;, &quot;llama3.1:8b&quot;)</code></td></tr><tr class="line add" data-old="" data-new="55"><td class="num old"></td><td class="num new">55</td><td class="code"><code class="language-python">    try:</code></td></tr><tr class="line add" data-old="" data-new="56"><td class="num old"></td><td class="num new">56</td><td class="code"><code class="language-python">        tags = httpx.get(f&quot;{base_url}/api/tags&quot;, timeout=2).json()</code></td></tr><tr class="line add" data-old="" data-new="57"><td class="num old"></td><td class="num new">57</td><td class="code"><code class="language-python">    except httpx.HTTPError:</code></td></tr><tr class="line add" data-old="" data-new="58"><td class="num old"></td><td class="num new">58</td><td class="code"><code class="language-python">        pytest.skip(f&quot;Ollama not reachable at {base_url}&quot;)</code></td></tr><tr class="line add" data-old="" data-new="59"><td class="num old"></td><td class="num new">59</td><td class="code"><code class="language-python">    if not any(m.get(&quot;name&quot;) == model or m.get(&quot;model&quot;) == model for m in tags.get(&quot;models&quot;, [])):</code></td></tr><tr class="comment" data-anchor-side="new" data-anchor-line="59"><td colspan="3"><div class="callout"><p>Ollama&#39;s tag list names a model under name or model depending on the version; either match counts as pulled.</p></div></td></tr><tr class="line add" data-old="" data-new="60"><td class="num old"></td><td class="num new">60</td><td class="code"><code class="language-python">        pytest.skip(f&quot;Ollama model {model} not pulled (run: ollama pull {model})&quot;)</code></td></tr><tr class="line add" data-old="" data-new="61"><td class="num old"></td><td class="num new">61</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="62"><td class="num old"></td><td class="num new">62</td><td class="code"><code class="language-python">    _ask_and_check(</code></td></tr><tr class="line add" data-old="" data-new="63"><td class="num old"></td><td class="num new">63</td><td class="code"><code class="language-python">        _settings(</code></td></tr><tr class="line add" data-old="" data-new="64"><td class="num old"></td><td class="num new">64</td><td class="code"><code class="language-python">            tmp_path,</code></td></tr><tr class="line add" data-old="" data-new="65"><td class="num old"></td><td class="num new">65</td><td class="code"><code class="language-python">            llm_provider=&quot;ollama&quot;,</code></td></tr><tr class="line add" data-old="" data-new="66"><td class="num old"></td><td class="num new">66</td><td class="code"><code class="language-python">            ollama_base_url=base_url,</code></td></tr><tr class="line add" data-old="" data-new="67"><td class="num old"></td><td class="num new">67</td><td class="code"><code class="language-python">            ollama_model=model,</code></td></tr><tr class="line add" data-old="" data-new="68"><td class="num old"></td><td class="num new">68</td><td class="code"><code class="language-python">            llm_timeout_seconds=300,</code></td></tr><tr class="line add" data-old="" data-new="69"><td class="num old"></td><td class="num new">69</td><td class="code"><code class="language-python">            _env_file=None,</code></td></tr><tr class="line add" data-old="" data-new="70"><td class="num old"></td><td class="num new">70</td><td class="code"><code class="language-python">        )</code></td></tr><tr class="line add" data-old="" data-new="71"><td class="num old"></td><td class="num new">71</td><td class="code"><code class="language-python">    )</code></td></tr><tr class="line add" data-old="" data-new="72"><td class="num old"></td><td class="num new">72</td><td class="code"><code class="language-python"></code></td></tr><tr class="line add" data-old="" data-new="73"><td class="num old"></td><td class="num new">73</td><td class="code"><code class="language-python"></code></td></tr></table></div><aside class="notes-col"></aside></div>
+</section></section>
+<nav class="pager"><a class="prev" href="chapter-03.html">← 3. Where the excerpts come from: ingest, chunking, embeddings and the index</a><a class="next" href="chapter-05.html">5. Startup: settings, wiring and logging →</a></nav>
+</main>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js" integrity="sha384-wjfDDhOPPdjtva8vWBhWeVprSpmxisEu5aYT3q1JyACqXpdKpo3PWZTMVq24MBix" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@12.2.0/dist/mermaid.min.js" integrity="sha384-8xUhuLNMjW/cI2Dacg3DR4WliYznvIg0LVG1stctThKD/YVrJFI9TNCFxft5NYgp" crossorigin="anonymous"></script>
+<script>// Page behaviour for review-report. Runs after highlight.js and mermaid script
+// tags, both optional: every use is guarded so a blocked CDN leaves plain text.
+//
+// Notes layout: the renderer emits each comment as a <tr class="comment"> right
+// after its anchor line. On load those rows are lifted out and re-placed by mode:
+//   margin  — notes in a column beside the code, top-aligned to their line, pushed
+//             down as needed so they never overlap (Docco style). Default.
+//   inline  — the original GitHub-style rows between code lines.
+//   below   — numbered notes under each hunk; automatic stand-in for margin when
+//             the file block is narrow, in split view, or when printing.
+(function () {
+  var THEME_KEY = 'review-report-theme';
+  var NOTES_KEY = 'review-report-notes';
+  var DIFF_KEY = 'review-report-diff';
+  var root = document.documentElement;
+  var VIEWED_KEY = 'review-report:viewed:' + (root.dataset.reportId || 'report');
+
+  // ---------- theme ----------
+  // Persisted only when the user toggles; an untouched page keeps following the system setting.
+  function applyTheme(theme, persist) {
+    root.dataset.theme = theme;
+    var light = document.getElementById('hljs-light');
+    var dark = document.getElementById('hljs-dark');
+    if (light) light.disabled = theme === 'dark';
+    if (dark) dark.disabled = theme !== 'dark';
+    if (persist) { try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* private mode */ } }
+    renderDiagrams(theme);
+  }
+  var themeToggle = document.getElementById('theme-toggle');
+  if (themeToggle) themeToggle.addEventListener('click', function () {
+    applyTheme(root.dataset.theme === 'dark' ? 'light' : 'dark', true);
+  });
+  var systemTheme = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+  if (systemTheme && systemTheme.addEventListener) systemTheme.addEventListener('change', function (ev) {
+    var stored = null;
+    try { stored = localStorage.getItem(THEME_KEY); } catch (e) { /* private mode */ }
+    if (!stored) applyTheme(ev.matches ? 'dark' : 'light', false);
+  });
+
+  // Mermaid re-renders from the saved source so a theme change repaints diagrams.
+  // Mermaid cannot render two diagrams at once: concurrent runs draw into each other's
+  // boxes and leave others empty. So all renders go through one queue, one diagram at a
+  // time. A theme change starts a new generation; queued work from the old one is skipped.
+  // Each diagram gets its own run: a syntax error in one leaves the others rendered and
+  // only the broken one falls back to its source text.
+  var diagramQueue = Promise.resolve();
+  var diagramGeneration = 0;
+  function renderDiagrams(theme) {
+    if (typeof mermaid === 'undefined') return;
+    var nodes = document.querySelectorAll('pre.mermaid');
+    if (!nodes.length) return;
+    var generation = ++diagramGeneration;
+    var unusable = false;
+    function current() { return generation === diagramGeneration; }
+    diagramQueue = diagramQueue.then(function () {
+      if (current()) mermaid.initialize({ startOnLoad: false, theme: theme === 'dark' ? 'dark' : 'default' });
+    }).catch(function () { unusable = true; }); // every diagram keeps what it shows now
+    nodes.forEach(function (n) {
+      function restore() { n.textContent = n.dataset.source; n.removeAttribute('data-processed'); }
+      diagramQueue = diagramQueue.then(function () {
+        if (!current() || unusable) return;
+        restore();
+        return Promise.resolve(mermaid.run({ nodes: [n] })).then(function () { fitDiagram(n.closest('figure.diagram')); });
+      }).catch(restore); // a syntax error rejects; the queue moves on to the next diagram
+    });
+  }
+
+  // A diagram wider than its column is shrunk to fit: the whole flow stays in view, but its text
+  // can get small. Diagrams shrunk by more than a tenth get a "Full size" button; a smaller shrink
+  // leaves the text readable, and a button there would be noise. The button draws the diagram at
+  // its natural width and lets the box scroll sideways. The choice lives on the figure, so the
+  // re-render after a theme change keeps it.
+  function fitDiagram(fig) {
+    var svg = fig && fig.querySelector('pre.mermaid svg');
+    if (!svg || !svg.viewBox || !svg.viewBox.baseVal || !svg.viewBox.baseVal.width) return;
+    var natural = svg.viewBox.baseVal.width;
+    var full = fig.classList.contains('full');
+    svg.style.width = full ? natural + 'px' : '';
+    svg.style.maxWidth = full ? 'none' : natural + 'px';
+    var shrunk = !full && svg.getBoundingClientRect().width < natural * 0.9;
+    var button = fig.querySelector('.diagram-size');
+    if (!button && (shrunk || full)) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'diagram-size';
+      button.addEventListener('click', function () { fig.classList.toggle('full'); fitDiagram(fig); });
+      fig.insertBefore(button, fig.firstChild);
+    }
+    if (!button) return;
+    button.hidden = !(shrunk || full);
+    button.textContent = full ? 'Fit to width' : 'Full size';
+    button.setAttribute('aria-pressed', full ? 'true' : 'false');
+  }
+  function fitDiagrams() { document.querySelectorAll('figure.diagram').forEach(fitDiagram); }
+
+  // Highlight only languages this hljs bundle ships; an unknown one would log two
+  // console lines per row and change nothing. plaintext stays: it adds the .hljs
+  // class the theme styles.
+  if (typeof hljs !== 'undefined') {
+    var known = {};
+    document.querySelectorAll('td.code code, pre > code').forEach(function (el) {
+      var m = /language-([\w-]+)/.exec(el.className);
+      var lang = m ? m[1] : '';
+      if (!(lang in known)) known[lang] = !!(hljs.getLanguage && hljs.getLanguage(lang));
+      if (!known[lang]) return;
+      try { hljs.highlightElement(el); } catch (e) { /* plain text */ }
+    });
+  }
+
+  // ---------- notes: capture ----------
+  // One record per file block: its tables and the notes lifted out of them.
+  var blocks = [];
+  document.querySelectorAll('section.file').forEach(function (section) {
+    var body = section.querySelector('.file-body');
+    if (!body) return; // not a renderer file block: an html chapter may reuse the class name
+    var notes = [];
+    section.querySelectorAll('table.diff.unified').forEach(function (table) {
+      Array.prototype.slice.call(table.querySelectorAll('tr.comment')).forEach(function (row) {
+        var anchor = row.previousElementSibling;
+        while (anchor && !anchor.classList.contains('line')) anchor = anchor.previousElementSibling;
+        if (!anchor) return;
+        notes.push({ n: notes.length + 1, anchor: anchor, table: table, el: row.querySelector('.callout'), card: null, marker: null });
+        row.parentNode.removeChild(row);
+      });
+    });
+    blocks.push({ section: section, body: body, notesCol: body.querySelector('.notes-col'), notes: notes, split: false });
+  });
+
+  // ---------- split view ----------
+  // Built lazily from the unified table. Pairs each run of deletions with the
+  // following run of additions row by row. Each unified row remembers its split
+  // row (_splitRow) so notes can find their anchor in either view. Only code rows
+  // and hunk headers are read: comment rows inserted by inline mode are layout,
+  // and would otherwise cut a deletion run off from its additions.
+  function buildSplit(unified) {
+    var split = document.createElement('table');
+    split.className = 'diff split';
+    split.innerHTML = '<colgroup><col class="num"><col class="code"><col class="num"><col class="code"></colgroup>';
+    var rows = Array.prototype.slice.call(unified.rows).filter(function (r) {
+      return r.classList.contains('line') || r.classList.contains('hunk-header');
+    });
+    function cell(cls, text, code) {
+      var td = document.createElement('td');
+      td.className = cls;
+      if (text) td.textContent = text;
+      if (code) td.appendChild(code.cloneNode(true)); // the highlighted <code> only, never a note marker
+      return td;
+    }
+    // Number and code cells for one side of a unified row.
+    function sideCells(tr, side) {
+      var type = tr.classList.contains('add') ? 'add' : tr.classList.contains('del') ? 'del' : 'ctx';
+      var num = tr.getAttribute(side === 'old' ? 'data-old' : 'data-new');
+      return [cell('num ' + side + ' ' + type, num), cell('code ' + type, null, tr.querySelector('td.code code'))];
+    }
+    function emptyCells() { return [cell('num empty'), cell('code empty')]; }
+    function emitPair(left, right) {
+      var tr = document.createElement('tr');
+      tr.className = 'line';
+      (left ? sideCells(left, 'old') : emptyCells()).concat(right ? sideCells(right, 'new') : emptyCells())
+        .forEach(function (td) { tr.appendChild(td); });
+      if (left) left._splitRow = tr;
+      if (right) right._splitRow = tr;
+      tr._unifiedRow = left || right;
+      split.appendChild(tr);
+    }
+    var i = 0;
+    while (i < rows.length) {
+      var tr = rows[i];
+      if (tr.classList.contains('hunk-header')) {
+        var header = document.createElement('tr');
+        header.className = 'hunk-header';
+        var td = document.createElement('td');
+        td.colSpan = 4;
+        td.textContent = tr.querySelector('td').textContent;
+        header.appendChild(td);
+        split.appendChild(header);
+        i++; continue;
+      }
+      if (tr.classList.contains('ctx')) { emitPair(tr, tr); i++; continue; }
+      var dels = [], adds = [];
+      while (i < rows.length && rows[i].classList.contains('del')) dels.push(rows[i++]);
+      while (i < rows.length && rows[i].classList.contains('add')) adds.push(rows[i++]);
+      var n = Math.max(dels.length, adds.length);
+      if (n === 0) { i++; continue; } // a .line row of no known type; never emitted by the renderer
+      for (var k = 0; k < n; k++) emitPair(dels[k] || null, adds[k] || null);
+    }
+    return split;
+  }
+
+  // ---------- diff layout: one setting for the whole report ----------
+  function setSplit(block, on) {
+    block.section.querySelectorAll('table.diff.unified').forEach(function (u) {
+      if (on && !u._split) { u._split = buildSplit(u); u.parentNode.insertBefore(u._split, u.nextSibling); }
+      u.style.display = on ? 'none' : '';
+      if (u._split) u._split.style.display = on ? '' : 'none';
+    });
+    block.split = on;
+  }
+
+  // Keep the reader's place across a layout change: remember the diff row (or
+  // file header) at the top of the viewport and its offset, re-lay out, then scroll
+  // so the same row sits at the same offset. Rows map 1:1 between unified and split.
+  // A stuck file header is skipped: it stays at the top while the code under it moves,
+  // so anchoring on it would keep nothing in place.
+  function anchorOnScreen() {
+    var rows = document.querySelectorAll('tr.line, header.file-header, h2');
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].matches('header.file-header') && rows[i].closest('section.file').getBoundingClientRect().top < 0) continue;
+      var r = rows[i].getBoundingClientRect();
+      if (r.bottom > 0 && rows[i].offsetParent !== null) return { el: rows[i], offset: r.top };
+    }
+    return null;
+  }
+  function counterpart(el) {
+    if (!el || !el.classList.contains('line')) return el;
+    if (el.offsetParent !== null) return el;
+    if (el._splitRow && el._splitRow.offsetParent !== null) return el._splitRow;
+    if (el._unifiedRow && el._unifiedRow.offsetParent !== null) return el._unifiedRow;
+    return el;
+  }
+  function restoreAnchor(anchor) {
+    if (!anchor) return;
+    var el = counterpart(anchor.el);
+    var top = el.getBoundingClientRect().top;
+    window.scrollBy(0, top - anchor.offset);
+  }
+  // Runs a layout change with the reader's place preserved.
+  function withPlaceKept(change) {
+    var anchor = anchorOnScreen();
+    change();
+    restoreAnchor(anchor);
+  }
+
+  var diffToggle = document.getElementById('diff-toggle');
+  function applyDiffMode(mode, persist) {
+    root.dataset.diff = mode;
+    if (persist) { try { localStorage.setItem(DIFF_KEY, mode); } catch (e) { /* private mode */ } }
+    blocks.forEach(function (b) { setSplit(b, mode === 'split'); });
+    if (diffToggle) diffToggle.textContent = 'Diff: ' + mode;
+    layoutAll();
+  }
+  if (diffToggle) diffToggle.addEventListener('click', function () {
+    withPlaceKept(function () { applyDiffMode(root.dataset.diff === 'split' ? 'unified' : 'split', true); });
+  });
+
+  // ---------- notes: placement ----------
+  function clearNotes(block) {
+    if (hint && hint.block === block) closeHint();
+    block.section.querySelectorAll('tr.annotated').forEach(function (r) { r._wired = false; r.classList.remove('annotated'); });
+    block.section.querySelectorAll('.hint-target').forEach(function (c) { c.classList.remove('hint-target'); });
+    block.notes.forEach(function (n) { n.card = null; n.marker = null; });
+    block.section.querySelectorAll('tr.comment, .notes-below, .note-marker').forEach(function (n) { n.parentNode.removeChild(n); });
+    block.section.querySelectorAll('td.note-anchor').forEach(function (c) { c.classList.remove('note-anchor'); });
+    block.notesCol.innerHTML = '';
+    block.body.classList.remove('has-margin');
+  }
+  function visibleRow(note, block) {
+    return block.split && note.anchor._splitRow ? note.anchor._splitRow : note.anchor;
+  }
+  function visibleTable(note, block) {
+    return block.split && note.table._split ? note.table._split : note.table;
+  }
+  // All notes whose anchor currently renders on this row, in story order.
+  function notesOnRow(row) {
+    var out = [];
+    blocks.forEach(function (b) { b.notes.forEach(function (n) { if (visibleRow(n, b) === row) out.push(n); }); });
+    return out;
+  }
+  function marker(n) {
+    var m = document.createElement('span');
+    m.className = 'note-marker';
+    m.textContent = n;
+    return m;
+  }
+
+  // Hovering the text of an annotated line opens its notes in a row inserted right
+  // under that line. The code below moves down instead of being covered, so the next
+  // lines stay readable; leaving the text removes the row and the code moves back.
+  // Clicking the circle pins the row open until it, or the page, is clicked again.
+  var pinned = null;   // the note whose hint row stays open
+  var hint = null;     // { row, tr, block, shifted: [cards] } for the open hint row
+  function clearActive() {
+    blocks.forEach(function (b) { b.notes.forEach(function (n) { if (n.card) n.card.classList.remove('active'); }); });
+  }
+  function blockOf(row) {
+    var sec = row.closest('section.file');
+    return blocks.filter(function (b) { return b.section === sec; })[0];
+  }
+  function closeHint() {
+    if (!hint) return;
+    hint.shifted.forEach(function (card) { card.style.transform = ''; });
+    if (hint.colHeight !== null && hint.block) hint.block.notesCol.style.minHeight = hint.colHeight;
+    if (hint.tr.parentNode) hint.tr.parentNode.removeChild(hint.tr);
+    hint = null;
+    clearActive();
+  }
+  function openHint(row, notes, isPinned) {
+    if (hint && hint.row === row) { hint.tr.classList.toggle('pinned', !!isPinned); return; }
+    closeHint();
+    var tr = document.createElement('tr');
+    tr.className = 'hint-row' + (isPinned ? ' pinned' : '');
+    var gutter = document.createElement('td');
+    gutter.colSpan = row.querySelectorAll('td.num').length || 1;
+    gutter.className = 'hint-gutter';
+    var td = document.createElement('td');
+    td.colSpan = Math.max(1, row.children.length - gutter.colSpan);
+    notes.forEach(function (n) { td.appendChild(n.el.cloneNode(true)); });
+    tr.appendChild(gutter);
+    tr.appendChild(td);
+    tr.addEventListener('click', function (ev) { ev.stopPropagation(); }); // reading or selecting in a pinned hint keeps it open
+    row.parentNode.insertBefore(tr, row.nextSibling);
+    // Margin cards are positioned absolutely; move the ones below the line down by the
+    // same amount so they stay level with their code.
+    var block = blockOf(row);
+    var shifted = [];
+    var colHeight = null;
+    if (block && block.body.classList.contains('has-margin')) {
+      var h = tr.offsetHeight;
+      // The notes column grows with the pushed cards, so the lowest card never hangs past the block.
+      colHeight = block.notesCol.style.minHeight;
+      block.notesCol.style.minHeight = ((parseFloat(colHeight) || 0) + h) + 'px';
+      var cut = row.getBoundingClientRect().bottom - block.body.getBoundingClientRect().top;
+      block.notes.forEach(function (n) {
+        // Cards of this line's own notes stay put; only cards for lines below move.
+        if (!n.card || notes.indexOf(n) !== -1) return;
+        if (parseFloat(n.card.style.top) >= cut - 1) { n.card.style.transform = 'translateY(' + h + 'px)'; shifted.push(n.card); }
+      });
+    }
+    hint = { row: row, tr: tr, block: block, shifted: shifted, colHeight: colHeight };
+    clearActive();
+    notes.forEach(function (n) { if (n.card) n.card.classList.add('active'); });
+  }
+  // The source text itself is the hover target: the inline <code> box ends where the
+  // text ends, so empty space in the cell, the line-number column and the margin all
+  // dismiss the hint. The circle stays as the cue and the pin control.
+  function wireRow(row, notes, cell) {
+    row.classList.add('annotated');
+    var text = cell.querySelector('code') || cell;
+    text.classList.add('hint-target');
+    text.addEventListener('mouseenter', function () { if (!pinned) openHint(row, notes, false); });
+    text.addEventListener('mouseleave', function () { if (!pinned && hint && hint.row === row) closeHint(); });
+  }
+  function unpin() {
+    pinned = null;
+    closeHint();
+  }
+  // Every layout rebuilds the markers and drops the hint row. The pinned note
+  // re-opens under its new marker's line, or lets go when the mode has none (inline).
+  function refreshPinned() {
+    if (!pinned) return;
+    if (pinned.marker && pinned.marker.isConnected) { var row = pinned.marker.closest('tr'); openHint(row, notesOnRow(row), true); }
+    else unpin();
+  }
+  function wireMarker(el, note) {
+    el.addEventListener('mouseenter', function (ev) { ev.stopPropagation(); if (!pinned) openHint(el.closest('tr'), notesOnRow(el.closest('tr')), false); });
+    el.addEventListener('mouseleave', function () { if (!pinned && hint && hint.row === el.closest('tr')) closeHint(); });
+    el.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (pinned === note) { unpin(); return; }
+      pinned = note;
+      var row = el.closest('tr');
+      openHint(row, notesOnRow(row), true);
+    });
+  }
+  document.addEventListener('click', function () { if (pinned) unpin(); });
+
+  var printing = false;
+  function effectiveMode(block) {
+    var wanted = root.dataset.notes === 'inline' ? 'inline' : 'margin';
+    if (wanted === 'inline') return 'inline';
+    if (printing || block.split || block.body.clientWidth < 900) return 'below';
+    return 'margin';
+  }
+  function layoutBlock(block) {
+    clearNotes(block);
+    if (!block.notes.length) return;
+    var mode = effectiveMode(block);
+
+    if (mode === 'inline') {
+      block.notes.forEach(function (note) {
+        var row = visibleRow(note, block);
+        var tr = document.createElement('tr');
+        tr.className = 'comment';
+        var td = document.createElement('td');
+        td.colSpan = block.split ? 4 : 3;
+        td.appendChild(note.el);
+        tr.appendChild(td);
+        // After any notes already placed under this row, so several notes on one line keep story order.
+        var after = row;
+        while (after.nextElementSibling && after.nextElementSibling.classList.contains('comment')) after = after.nextElementSibling;
+        row.parentNode.insertBefore(tr, after.nextSibling);
+      });
+      return;
+    }
+
+    // Both remaining modes mark the anchor line and number the notes.
+    block.notes.forEach(function (note) {
+      var row = visibleRow(note, block);
+      var cells = row.querySelectorAll('td.code');
+      var cell = cells.length === 1 ? cells[0] : (note.anchor.classList.contains('del') ? cells[0] : cells[1]);
+      cell.classList.add('note-anchor');
+      var m = marker(note.n);
+      wireMarker(m, note);
+      note.marker = m;
+      cell.appendChild(m);
+      if (!row._wired) { row._wired = true; wireRow(row, notesOnRow(row), cell); }
+    });
+
+    if (mode === 'below') {
+      var byTable = new Map();
+      block.notes.forEach(function (note) {
+        var t = visibleTable(note, block);
+        if (!byTable.has(t)) byTable.set(t, []);
+        byTable.get(t).push(note);
+      });
+      byTable.forEach(function (notes, table) {
+        var box = document.createElement('div');
+        box.className = 'notes-below';
+        notes.forEach(function (note) {
+          var item = document.createElement('div');
+          item.className = 'note';
+          item.appendChild(marker(note.n));
+          item.appendChild(note.el);
+          note.card = item;
+          box.appendChild(item);
+        });
+        table.parentNode.insertBefore(box, table.nextSibling);
+      });
+      return;
+    }
+
+    // margin: absolute-position each note at its anchor's top, then push down to avoid overlap.
+    // All cards are appended first and all positions read before any top is written,
+    // so the browser lays the block out once instead of once per note.
+    block.body.classList.add('has-margin');
+    var items = block.notes.map(function (note) {
+      var item = document.createElement('div');
+      item.className = 'note';
+      item.appendChild(marker(note.n));
+      item.appendChild(note.el);
+      note.card = item;
+      block.notesCol.appendChild(item);
+      return item;
+    });
+    var bodyTop = block.body.getBoundingClientRect().top;
+    var tops = block.notes.map(function (note) { return visibleRow(note, block).getBoundingClientRect().top - bodyTop; });
+    var heights = items.map(function (item) { return item.offsetHeight; });
+    var cursor = 0;
+    items.forEach(function (item, k) {
+      var top = Math.max(tops[k], cursor);
+      item.style.top = top + 'px';
+      cursor = top + heights[k] + 8;
+    });
+    // The column must be tall enough for the last note even if it hangs below the code.
+    block.notesCol.style.minHeight = (cursor - 8) + 'px';
+  }
+  function layoutAll() {
+    blocks.forEach(layoutBlock);
+    refreshPinned();
+    if (!notesToggle) return;
+    var wanted = root.dataset.notes === 'inline' ? 'inline' : 'margin';
+    var anyBelow = wanted === 'margin' && blocks.some(function (b) { return b.notes.length && effectiveMode(b) === 'below'; });
+    notesToggle.textContent = 'Notes: ' + wanted + (anyBelow ? ' (below hunks here)' : '');
+    notesToggle.title = anyBelow
+      ? 'Margin notes need a wider window; in split view and narrow blocks they are listed below each hunk'
+      : 'Notes beside the code, or inline between lines';
+  }
+
+  var notesToggle = document.getElementById('notes-toggle');
+  function applyNotesMode(mode, persist) {
+    root.dataset.notes = mode;
+    if (persist) { try { localStorage.setItem(NOTES_KEY, mode); } catch (e) { /* private mode */ } }
+    layoutAll();
+  }
+  if (notesToggle) notesToggle.addEventListener('click', function () {
+    withPlaceKept(function () { applyNotesMode(root.dataset.notes === 'inline' ? 'margin' : 'inline', true); });
+  });
+
+  // ---------- viewed: manual, per report, per file ----------
+  // Stored as { path: hash } under a key that includes the report id. A tick is kept
+  // only while the file's diff hash still matches, so a re-render that changed the
+  // file drops the tick for that file and nothing else.
+  function readViewed() {
+    try { return JSON.parse(localStorage.getItem(VIEWED_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function writeViewed(state) {
+    try { localStorage.setItem(VIEWED_KEY, JSON.stringify(state)); } catch (e) { /* private mode */ }
+  }
+  function fileBlocks(path) {
+    return Array.prototype.filter.call(document.querySelectorAll('section.file'), function (s) { return s.dataset.path === path; });
+  }
+  function markViewed(path, on) {
+    fileBlocks(path).forEach(function (sec) {
+      sec.classList.toggle('is-viewed', on);
+      var box = sec.querySelector('.viewed-toggle');
+      if (box) box.checked = on;
+    });
+    document.querySelectorAll('.file-index a[data-file]').forEach(function (a) {
+      if (a.dataset.file === path) a.parentNode.classList.toggle('is-viewed', on);
+    });
+  }
+  function updateProgress(state) {
+    var viewed = Object.keys(state).length;
+    document.querySelectorAll('.viewed-count').forEach(function (el) {
+      var total = Number(el.dataset.total) || 0;
+      el.textContent = viewed + ' of ' + total + ' viewed';
+      var fill = el.parentNode.querySelector('.fill');
+      if (fill) fill.style.width = (total ? Math.min(100, Math.round(viewed / total * 100)) : 0) + '%';
+    });
+    // Per chapter: the index list, the sidebar entry and the chapter heading all show how many of
+    // the chapter's files are viewed, and switch to a tick when all are.
+    function chapterCount(el) {
+      var paths = el.dataset.files ? el.dataset.files.split('|') : [];
+      return { total: paths.length, done: paths.filter(function (p) { return p in state; }).length };
+    }
+    document.querySelectorAll('.chapter-list li[data-files]').forEach(function (li) {
+      var n = chapterCount(li);
+      if (!n.total) return;
+      var tag = li.querySelector('.viewed-of');
+      if (!tag) { tag = document.createElement('span'); tag.className = 'viewed-of'; li.querySelector('a').insertAdjacentElement('afterend', tag); }
+      tag.textContent = n.done + ' of ' + n.total + ' viewed';
+      li.classList.toggle('is-viewed', n.done === n.total);
+    });
+    document.querySelectorAll('.toc li[data-files]').forEach(function (li) {
+      var n = chapterCount(li);
+      var tag = li.querySelector('.chapter-progress');
+      if (tag) tag.textContent = n.done === n.total ? '' : n.done + '/' + n.total;
+      li.classList.toggle('is-viewed', n.total > 0 && n.done === n.total);
+    });
+    document.querySelectorAll('section.chapter[data-files]').forEach(function (sec) {
+      var n = chapterCount(sec);
+      var tag = sec.querySelector('.chapter-viewed');
+      if (tag) tag.textContent = n.done === n.total ? 'All files viewed' : n.done + ' of ' + n.total + ' files viewed';
+      sec.classList.toggle('is-viewed', n.total > 0 && n.done === n.total);
+    });
+  }
+  // A re-render after the branch moved gets a new report id (the id hashes the diff), so ticks made
+  // on earlier renders live under other keys. Merge them in, once per earlier render: only files whose
+  // diff hash is unchanged (a file new commits touched needs a fresh look), and never twice, so a file
+  // unticked after the merge stays unticked. The merged render ids are remembered under ADOPTED_KEY.
+  function adoptEarlierTicks() {
+    try {
+      var id = root.dataset.reportId || '';
+      var prefix = 'review-report:viewed:' + id.replace(/-[0-9a-f]{8}$/, '') + '-';
+      var ADOPTED_KEY = 'review-report:adopted:' + id;
+      var done = JSON.parse(localStorage.getItem(ADOPTED_KEY) || '[]') || [];
+      var current = {};
+      document.querySelectorAll('section.file[data-hash]').forEach(function (sec) { current[sec.dataset.path] = sec.dataset.hash; });
+      var state = readViewed();
+      var merged = false;
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k === VIEWED_KEY || k.indexOf(prefix) !== 0 || !/^[0-9a-f]{8}$/.test(k.slice(prefix.length)) || done.indexOf(k) !== -1) continue;
+        var old = JSON.parse(localStorage.getItem(k) || '{}') || {};
+        Object.keys(old).forEach(function (p) { if (current[p] && old[p] === current[p] && !(p in state)) { state[p] = old[p]; merged = true; } });
+        done.push(k);
+      }
+      if (merged) writeViewed(state);
+      localStorage.setItem(ADOPTED_KEY, JSON.stringify(done));
+    } catch (e) { /* storage unavailable: keep what this render has */ }
+  }
+  function initViewed() {
+    adoptEarlierTicks();
+    var state = readViewed();
+    var changed = false;
+    // Drop ticks for files whose diff changed since they were ticked.
+    document.querySelectorAll('section.file[data-hash]').forEach(function (sec) {
+      var p = sec.dataset.path;
+      if (p in state && state[p] !== sec.dataset.hash) { delete state[p]; changed = true; }
+    });
+    if (changed) writeViewed(state);
+    Object.keys(state).forEach(function (p) { markViewed(p, true); });
+    updateProgress(state);
+    document.querySelectorAll('.viewed-toggle').forEach(function (box) {
+      box.addEventListener('change', function () {
+        var sec = box.closest('section.file');
+        var stuck = sec.getBoundingClientRect().top < 0; // ticked from the sticky header, mid-file
+        toggleViewed(sec.dataset.path, sec.dataset.hash, box.checked);
+        // The file folded under the reader: bring its header to the top so the next file follows right below.
+        if (stuck && box.checked) window.scrollBy(0, sec.getBoundingClientRect().top);
+      });
+    });
+  }
+  function toggleViewed(path, hash, on) {
+    var state = readViewed();
+    if (on) state[path] = hash; else delete state[path];
+    writeViewed(state);
+    markViewed(path, on);
+    updateProgress(state);
+  }
+  // Ticks made in another tab of the same report show up here too.
+  window.addEventListener('storage', function (ev) {
+    if (ev.key !== VIEWED_KEY) return;
+    var state = readViewed();
+    document.querySelectorAll('section.file[data-path]').forEach(function (sec) { markViewed(sec.dataset.path, sec.dataset.path in state); });
+    updateProgress(state);
+  });
+  // `v` toggles the file block under the pointer; ignored while typing.
+  var hoveredBlock = null;
+  document.addEventListener('mouseover', function (ev) {
+    var sec = ev.target.closest && ev.target.closest('section.file');
+    if (sec) hoveredBlock = sec;
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'v' || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var t = ev.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (!hoveredBlock || !hoveredBlock.dataset.hash) return;
+    var on = !hoveredBlock.classList.contains('is-viewed');
+    withPlaceKept(function () { toggleViewed(hoveredBlock.dataset.path, hoveredBlock.dataset.hash, on); });
+  });
+
+  window.addEventListener('beforeprint', function () { printing = true; layoutAll(); });
+  window.addEventListener('afterprint', function () { printing = false; layoutAll(); });
+  // Note positions depend on block width only; a height-only resize changes nothing.
+  var resizeTimer = null;
+  var laidOutWidth = window.innerWidth;
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      if (window.innerWidth === laidOutWidth) return;
+      laidOutWidth = window.innerWidth;
+      layoutAll();
+      fitDiagrams(); // a narrower window can shrink a diagram that fitted before
+    }, 100);
+  });
+
+  applyTheme(root.dataset.theme || 'light', false);
+  if (root.dataset.diff === 'split') blocks.forEach(function (b) { setSplit(b, true); });
+  if (diffToggle) diffToggle.textContent = 'Diff: ' + (root.dataset.diff === 'split' ? 'split' : 'unified');
+  applyNotesMode(root.dataset.notes === 'inline' ? 'inline' : 'margin', false);
+  initViewed();
+  // Highlighting and fonts can change row heights after first layout.
+  window.addEventListener('load', layoutAll);
+})();
+</script>
+</body>
+</html>
